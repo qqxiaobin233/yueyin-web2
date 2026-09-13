@@ -34,6 +34,10 @@
           <el-icon><Tickets /></el-icon>
           <span>场景对话导入</span>
         </el-menu-item>
+        <el-menu-item index="/admins">
+          <el-icon><User /></el-icon>
+          <span>管理员管理</span>
+        </el-menu-item>
       </el-menu>
     </el-aside>
     
@@ -53,7 +57,8 @@
             <h3 class="page-title">{{ getPageTitle() }}</h3>
           </div>
           <div class="user-info">
-            <span>管理员</span>
+            <span>{{ displayName }}</span>
+            <el-button type="primary" link @click="handleLogout">退出登录</el-button>
           </div>
         </div>
       </el-header>
@@ -105,6 +110,10 @@
             <el-icon><Tickets /></el-icon>
             <span>场景对话导入</span>
           </el-menu-item>
+          <el-menu-item index="/admins">
+            <el-icon><User /></el-icon>
+            <span>管理员管理</span>
+          </el-menu-item>
         </el-menu>
       </div>
     </el-drawer>
@@ -112,14 +121,35 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
-import { Location, Picture, Document, Tickets, Menu } from '@element-plus/icons-vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Location, Picture, Document, Tickets, Menu, User } from '@element-plus/icons-vue'
+import { adminAuthApi } from '@/api'
+import { clearAuth, getUserInfo } from '@/utils/auth'
 
 const route = useRoute()
+const router = useRouter()
 
 const isMobile = ref(false)
 const drawerOpen = ref(false)
+
+const displayName = computed(() => {
+  const user = getUserInfo()
+  return user?.name || user?.username || '管理员'
+})
+
+const handleLogout = async () => {
+  try {
+    await adminAuthApi.logout()
+  } catch {
+    // 即使服务端注销失败，也清理本地凭证
+  } finally {
+    clearAuth()
+    ElMessage.success('已退出登录')
+    router.replace('/login')
+  }
+}
 
 const updateIsMobile = () => {
   isMobile.value = window.matchMedia('(max-width: 768px)').matches
@@ -143,7 +173,8 @@ const getPageTitle = () => {
     '/assets': '资源管理',
     '/cantonese-test/questions': '粤语测试题目',
     '/game/questions/import': '游戏题库导入',
-    '/game/scene-dialog/import': '场景对话导入'
+    '/game/scene-dialog/import': '场景对话导入',
+    '/admins': '管理员管理'
   }
   return titleMap[route.path] || '管理后台'
 }
@@ -210,6 +241,9 @@ const getPageTitle = () => {
 
 .user-info {
   color: #606266;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .main-content {

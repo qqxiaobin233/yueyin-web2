@@ -1,91 +1,220 @@
 import axios from 'axios'
+import {
+  clearAuth,
+  getAccessToken,
+  getRefreshToken,
+  normalizeAuthPayload,
+  setTokens
+} from '@/utils/auth'
 
-// const API_BASE_URL = 'http://8.138.10.215:8081/api'
-const API_BASE_URL = 'https://api-yueyin.qqxiaobin.top/api'
-// const API_BASE_URL = 'http://localhost:8080/api'
+// 开发：Vite 代理 /api → localhost:8080（见 vite.config.js）
+// 生产：设置 VITE_API_BASE_URL=https://api-yueyin.qqxiaobin.top/api
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
-// 创建axios实例
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000 // 增加超时时间
+  timeout: 15000
 })
 
-// 请求拦截器
+// 刷新专用客户端：不走下面的业务拦截器，避免死循环
+const refreshClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 15000
+})
+
+let isRefreshing = false
+let refreshWaitQueue = []
+
+const AUTH_PUBLIC = ['/admin/login', '/admin/refresh', '/admin/logout']
+
+const isPublicAuth = (url = '') => AUTH_PUBLIC.some((p) => String(url).includes(p))
+
+const setBearer = (headers, accessToken) => {
+  if (!headers || !accessToken) return
+  const value = `Bearer ${accessToken}`
+  if (typeof headers.set === 'function') headers.set('Authorization', value)
+  else headers.Authorization = value
+}
+
+const flushQueue = (error, token = '') => {
+  refreshWaitQueue.forEach(({ resolve, reject }) => (error ? reject(error) : resolve(token)))
+  refreshWaitQueue = []
+}
+
+const goLogin = () => {
+  clearAuth()
+  const path = `${window.location.pathname}${window.location.search}`
+  if (!path.startsWith('/login')) {
+    window.location.href = `/login?redirect=${encodeURIComponent(path || '/regions')}`
+  }
+}
+
+/** POST /admin/refresh —— 管理员双 Token 续期 */
+const doRefresh = async () => {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) throw new Error('缺少 refreshToken')
+
+  const { data: payload } = await refreshClient.post('/admin/refresh', { refreshToken })
+  if (payload && typeof payload.code !== 'undefined' && payload.code !== 200) {
+    throw new Error(payload.message || '刷新失败')
+  }
+
+  const { accessToken, refreshToken: nextRefresh, user } = normalizeAuthPayload(payload)
+  if (!accessToken) throw new Error('刷新未返回 accessToken')
+
+  setTokens({
+    accessToken,
+    refreshToken: nextRefresh || refreshToken,
+    user
+  })
+  return accessToken
+}
+
+/** 并发 401 共用一次 refresh */
+const enqueueRefresh = () => {
+  if (isRefreshing) {
+    return new Promise((resolve, reject) => refreshWaitQueue.push({ resolve, reject }))
+  }
+  isRefreshing = true
+  return doRefresh()
+    .then((token) => {
+      flushQueue(null, token)
+      return token
+    })
+    .catch((err) => {
+      flushQueue(err)
+      throw err
+    })
+    .finally(() => {
+      isRefreshing = false
+    })
+}
+
+const on401 = async (originalRequest) => {
+  if (!originalRequest || isPublicAuth(originalRequest.url) || originalRequest._retry) {
+    goLogin()
+    return Promise.reject(new Error('未授权'))
+  }
+  if (!getRefreshToken()) {
+    goLogin()
+    return Promise.reject(new Error('未登录'))
+  }
+
+  originalRequest._retry = true
+  try {
+    const accessToken = await enqueueRefresh()
+    originalRequest.headers = originalRequest.headers || {}
+    setBearer(originalRequest.headers, accessToken)
+    return api(originalRequest)
+  } catch (e) {
+    goLogin()
+    return Promise.reject(e)
+  }
+}
+
+/**
+ * 1) 请求拦截器：业务请求自动加 Authorization: Bearer ${accessToken}
+ */
 api.interceptors.request.use(
-  config => {
-    // 如果是 FormData，删除 Content-Type，让浏览器自动设置（包括 boundary）
+  (config) => {
+    config.headers = config.headers || {}
+
     if (config.data instanceof FormData) {
-      delete config.headers['Content-Type']
-    } else if (!config.headers['Content-Type']) {
-      // 如果不是 FormData 且没有设置 Content-Type，默认使用 application/json
-      config.headers['Content-Type'] = 'application/json'
+      if (typeof config.headers.delete === 'function') config.headers.delete('Content-Type')
+      else delete config.headers['Content-Type']
+    } else if (!config.headers['Content-Type'] && !(config.headers.get && config.headers.get('Content-Type'))) {
+      if (typeof config.headers.set === 'function') config.headers.set('Content-Type', 'application/json')
+      else config.headers['Content-Type'] = 'application/json'
     }
-    config.headers['Accept'] = 'application/json'
+
+    if (!isPublicAuth(config.url)) {
+      setBearer(config.headers, getAccessToken())
+    }
     return config
   },
-  error => {
+  (error) => Promise.reject(error)
+)
+
+/**
+ * 2) 响应拦截器：401 → refreshToken 换新 accessToken → 更新本地 → 重试原请求
+ */
+api.interceptors.response.use(
+  (response) => {
+    const payload = response.data
+    if (payload && Number(payload.code) === 401 && response.config && !response.config._biz401) {
+      response.config._biz401 = true
+      return on401(response.config)
+    }
+    return payload
+  },
+  (error) => {
+    if (error.response?.status === 401) return on401(error.config)
+    const data = error.response?.data
+    if (data && (data.message || data.msg)) {
+      const err = new Error(data.message || data.msg)
+      err.response = error.response
+      return Promise.reject(err)
+    }
     return Promise.reject(error)
   }
 )
 
-// 响应拦截器
-api.interceptors.response.use(
-  response => {
-    return response.data
+export const adminAuthApi = {
+  login(data) {
+    return api.post('/admin/login', data)
   },
-  error => {
-    // console.error('API Error:', error)
-    
-    // // 处理不同类型的错误
-    // if (error.code === 'ERR_NETWORK') {
-    //   console.error('网络错误：无法连接到服务器')
-    //   console.error('请检查：1. 后端服务器是否启动 2. 网络连接是否正常 3. 防火墙设置')
-    // } else if (error.response?.status === 502) {
-    //   console.error('服务器错误：502 Bad Gateway')
-    //   console.error('可能原因：1. 后端服务器未启动 2. 服务器崩溃 3. 端口配置错误')
-    // } else if (error.response?.status === 404) {
-    //   console.error('接口不存在：404 Not Found')
-    // } else if (error.response?.status === 500) {
-    //   console.error('服务器内部错误：500 Internal Server Error')
-    // }
-    
-    return Promise.reject(error)
+  refresh(data) {
+    return api.post('/admin/refresh', data)
+  },
+  logout() {
+    return api.post('/admin/logout')
   }
-)
+}
+
+export const adminManageApi = {
+  list() {
+    return api.get('/admin/list')
+  },
+  create(data) {
+    return api.post('/admin', data)
+  },
+  update(id, data) {
+    return api.put(`/admin/${id}`, data)
+  },
+  remove(id) {
+    return api.delete(`/admin/${id}`)
+  }
+}
+
+/** @deprecated 管理后台请使用 adminAuthApi */
+export const authApi = adminAuthApi
 
 // 地区管理API
 export const regionApi = {
-  // 获取地区列表
   getRegions() {
     return api.get('/regions')
   },
-  
-  // 创建地区
+
   createRegion(data) {
     return api.post('/regions', data)
   },
-  
-  // 获取地区详情
+
   getRegionDetail(id) {
     return api.get(`/regions/${id}/detail`)
   },
-  
-  // 更新地区基本信息
+
   updateRegionBasic(id, data) {
     return api.put(`/regions/${id}`, data)
   },
-  
-  // 更新地区详情
+
   updateRegionDetail(id, data) {
     return api.put(`/regions/${id}/detail`, data)
   },
-  
-  // 删除地区
+
   deleteRegion(id) {
     return api.delete(`/regions/${id}`)
   },
-  
-  // 获取地区引导消息
+
   getRegionGuide(region) {
     return api.get(`/regions/${region}/guide`)
   }
@@ -93,17 +222,14 @@ export const regionApi = {
 
 // 对话管理API
 export const chatApi = {
-  // 发送消息
   sendMessage(data) {
     return api.post('/chat/send', data)
   },
-  
-  // 分析语音发音
+
   analyzePronunciation(data) {
     return api.post('/chat/pronunciation/analyze', data)
   },
-  
-  // 获取对话历史
+
   getChatHistory(params) {
     return api.get('/chat/history', { params })
   }
@@ -111,32 +237,26 @@ export const chatApi = {
 
 // 用户管理API
 export const userApi = {
-  // 获取用户对话限制
   getChatLimit(userId) {
     return api.get('/user/chat-limit', { params: { userId } })
   },
-  
-  // 更新对话次数
+
   updateChatCount(data) {
     return api.post('/user/update-chat-count', data)
   },
-  
-  // 获取用户列表（分页）
+
   getUserList(params) {
     return api.get('/user/list', { params })
   },
-  
-  // 获取用户详情
+
   getUserDetail(id) {
     return api.get(`/user/${id}`)
   },
-  
-  // 更新用户信息
+
   updateUser(id, data) {
     return api.put(`/user/${id}`, data)
   },
-  
-  // 重置对话次数
+
   resetChatCount(id) {
     return api.post(`/user/${id}/reset-chat-count`)
   }
@@ -144,12 +264,10 @@ export const userApi = {
 
 // 消息管理API
 export const messageApi = {
-  // 收藏消息
   collectMessage(data) {
     return api.post('/messages/collect', data)
   },
-  
-  // 获取收藏列表
+
   getCollectedMessages(params) {
     return api.get('/messages/collected', { params })
   }
@@ -157,26 +275,21 @@ export const messageApi = {
 
 // 文件上传API
 export const uploadApi = {
-  // 上传图片
   uploadImage(formData, userId = 'admin') {
     return api.post('/upload/image', formData, {
       params: { userId }
-      // 不要手动设置 Content-Type，让 Axios 自动处理 multipart/form-data
     })
   },
-  
-  // 上传语音
+
   uploadVoice(formData, userId = 'admin') {
     return api.post('/upload/voice', formData, {
       params: { userId }
-      // 不要手动设置 Content-Type，让 Axios 自动处理 multipart/form-data
     })
   }
 }
 
 // 资源图片管理API
 export const assetApi = {
-  // 上传图片
   uploadImage(formData) {
     return api.post('/assets/upload', formData, {
       headers: {
@@ -184,35 +297,29 @@ export const assetApi = {
       }
     })
   },
-  
-  // 获取图片列表（分页）
+
   getImageList(params) {
     return api.get('/assets/images', { params })
   },
-  
-  // 根据ID获取图片信息
+
   getImageById(id) {
     return api.get(`/assets/images/${id}`)
   },
-  
-  // 删除图片
+
   deleteImage(id) {
     return api.delete(`/assets/images/${id}`)
   },
-  
-  // 批量删除图片
+
   batchDeleteImages(ids) {
     return api.delete('/assets/images/batch', { data: ids })
   },
-  
-  // 更新图片信息
+
   updateImage(id, params) {
     return api.put(`/assets/images/${id}`, null, {
       params: params
     })
   },
 
-  // 替换图片文件（同时删除OSS中的旧文件）
   replaceImage(id, formData) {
     return api.post(`/assets/images/${id}/replace`, formData, {
       headers: {
@@ -342,6 +449,5 @@ export const gameAdminApi = {
     })
   }
 }
-
 
 export default api

@@ -18,10 +18,10 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://8.138.10.215:8081',
-        // target: 'http://localhost:8080',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, '/api')
+        // 必须指向已包含 /api/admin/login 的后端进程
+        target: 'http://localhost:8080',
+        // target: 'http://8.138.10.215:8081',
+        changeOrigin: true
       }
     }
   }

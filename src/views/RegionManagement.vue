@@ -423,10 +423,16 @@
            <template #header>
              <div class="card-header">
                <span>地区特色轮播图</span>
-               <el-button type="primary" @click="addFeature">
-                 <el-icon><Plus /></el-icon>
-                 添加特色
-               </el-button>
+               <div class="feature-header-actions">
+                 <el-button type="success" plain @click="openBulkFeatureDialog">
+                   <el-icon><Upload /></el-icon>
+                   一键上传
+                 </el-button>
+                 <el-button type="primary" @click="addFeature">
+                   <el-icon><Plus /></el-icon>
+                   添加特色
+                 </el-button>
+               </div>
              </div>
            </template>
            <el-table :data="editForm.features" size="small" border>
@@ -465,6 +471,10 @@
                    <span>{{ category.name }}</span>
                    <div class="category-actions">
                      <el-button size="small" @click="editCategory(category, categoryIndex)">编辑大类</el-button>
+                     <el-button size="small" type="success" plain @click="openBulkItemDialog(category.type, categoryIndex)">
+                       <el-icon><Upload /></el-icon>
+                       一键上传
+                     </el-button>
                      <el-button size="small" type="primary" @click="addItem(category.type, categoryIndex)">
                        <el-icon><Plus /></el-icon>
                        添加项目
@@ -476,24 +486,24 @@
                <el-table :data="category.items" size="small" border>
                  <el-table-column prop="name" label="名称" width="150" />
                  <el-table-column prop="description" label="描述" />
-                 <el-table-column prop="price" label="价格" width="100" v-if="category.type !== 'landmarks'">
+                 <el-table-column prop="price" label="价格" width="100" v-if="category.type !== 'landmark'">
                    <template #default="scope">
                      ¥{{ scope.row.price || 0 }}
                    </template>
                  </el-table-column>
-                 <el-table-column prop="ticketPrice" label="门票价格" width="100" v-if="category.type === 'landmarks'">
+                 <el-table-column prop="ticketPrice" label="门票价格" width="100" v-if="category.type === 'landmark'">
                    <template #default="scope">
                      ¥{{ scope.row.ticketPrice || 0 }}
                    </template>
                  </el-table-column>
-                 <el-table-column prop="isAvailable" label="可用" width="80" v-if="category.type !== 'landmarks'">
+                 <el-table-column prop="isAvailable" label="可用" width="80" v-if="category.type !== 'landmark'">
                    <template #default="scope">
                      <el-tag :type="scope.row.isAvailable ? 'success' : 'danger'">
                        {{ scope.row.isAvailable ? '是' : '否' }}
                      </el-tag>
                    </template>
                  </el-table-column>
-                 <el-table-column prop="isOpen" label="开放" width="80" v-if="category.type === 'landmarks'">
+                 <el-table-column prop="isOpen" label="开放" width="80" v-if="category.type === 'landmark'">
                    <template #default="scope">
                      <el-tag :type="scope.row.isOpen ? 'success' : 'danger'">
                        {{ scope.row.isOpen ? '是' : '否' }}
@@ -618,16 +628,16 @@
              placeholder="请输入描述"
            />
          </el-form-item>
-         <el-form-item label="价格">
+         <el-form-item label="价格" v-if="currentEditCategory !== 'landmark'">
            <el-input-number v-model="currentEditItem.price" :min="0" :precision="2" />
          </el-form-item>
-         <el-form-item label="可用" v-if="currentEditCategory !== 'landmarks'">
+         <el-form-item label="可用" v-if="currentEditCategory !== 'landmark'">
            <el-switch v-model="currentEditItem.isAvailable" />
          </el-form-item>
-         <el-form-item label="开放" v-if="currentEditCategory === 'landmarks'">
+         <el-form-item label="开放" v-if="currentEditCategory === 'landmark'">
            <el-switch v-model="currentEditItem.isOpen" />
          </el-form-item>
-         <el-form-item label="门票价格" v-if="currentEditCategory === 'landmarks'">
+         <el-form-item label="门票价格" v-if="currentEditCategory === 'landmark'">
            <el-input-number v-model="currentEditItem.ticketPrice" :min="0" :precision="2" />
          </el-form-item>
          <el-form-item label="图片">
@@ -650,6 +660,138 @@
          <el-button type="primary" @click="saveItem">保存</el-button>
        </template>
      </el-dialog>
+
+     <!-- 地区特色批量上传对话框 -->
+     <el-dialog
+       v-model="showBulkFeatureDialog"
+       title="一键上传地区特色"
+       width="820px"
+       destroy-on-close
+     >
+       <div class="bulk-toolbar">
+         <el-button type="primary" plain @click="addBulkFeatureRow">
+           <el-icon><Plus /></el-icon>
+           新增一条
+         </el-button>
+       </div>
+       <div
+         v-for="(row, index) in bulkFeatureRows"
+         :key="row._key"
+         class="bulk-row"
+       >
+         <div class="bulk-row-title">第 {{ index + 1 }} 条</div>
+         <el-form label-width="90px" class="bulk-row-form">
+           <el-form-item label="特色标题" required>
+             <el-input v-model="row.title" placeholder="请输入特色标题" />
+           </el-form-item>
+           <el-form-item label="特色描述">
+             <el-input v-model="row.description" type="textarea" :rows="2" placeholder="请输入特色描述" />
+           </el-form-item>
+           <el-form-item label="特色图片" required>
+             <div class="bulk-image-row">
+               <el-upload
+                 class="feature-uploader"
+                 :auto-upload="false"
+                 :show-file-list="false"
+                 accept="image/*"
+                 :on-change="(file) => handleBulkFeatureImageChange(file, index)"
+               >
+                 <img v-if="row.image" :src="row.image" class="feature-upload-preview" />
+                 <el-icon v-else class="feature-uploader-icon"><Plus /></el-icon>
+               </el-upload>
+               <el-button
+                 v-if="bulkFeatureRows.length > 1"
+                 type="danger"
+                 link
+                 @click="removeBulkFeatureRow(index)"
+               >
+                 删除本条
+               </el-button>
+             </div>
+           </el-form-item>
+         </el-form>
+       </div>
+       <template #footer>
+         <el-button @click="showBulkFeatureDialog = false">取消</el-button>
+         <el-button type="primary" :loading="bulkFeatureSaving" @click="saveBulkFeatures">
+           全部加入列表
+         </el-button>
+       </template>
+     </el-dialog>
+
+     <!-- 大类项目批量上传对话框 -->
+     <el-dialog
+       v-model="showBulkItemDialog"
+       :title="`一键上传${getCategoryName(bulkItemCategoryType)}`"
+       width="860px"
+       destroy-on-close
+     >
+       <div class="bulk-toolbar">
+         <el-button type="primary" plain @click="addBulkItemRow">
+           <el-icon><Plus /></el-icon>
+           新增一条
+         </el-button>
+       </div>
+       <div
+         v-for="(row, index) in bulkItemRows"
+         :key="row._key"
+         class="bulk-row"
+       >
+         <div class="bulk-row-title">第 {{ index + 1 }} 条</div>
+         <el-form label-width="90px" class="bulk-row-form">
+           <el-form-item label="名称" required>
+             <el-input v-model="row.name" placeholder="请输入名称" />
+           </el-form-item>
+           <el-form-item label="描述">
+             <el-input v-model="row.description" type="textarea" :rows="2" placeholder="请输入描述" />
+           </el-form-item>
+           <template v-if="bulkItemCategoryType !== 'landmark'">
+             <el-form-item label="价格">
+               <el-input-number v-model="row.price" :min="0" :precision="2" />
+             </el-form-item>
+             <el-form-item label="可用">
+               <el-switch v-model="row.isAvailable" />
+             </el-form-item>
+           </template>
+           <template v-else>
+             <el-form-item label="门票价格">
+               <el-input-number v-model="row.ticketPrice" :min="0" :precision="2" />
+             </el-form-item>
+             <el-form-item label="开放">
+               <el-switch v-model="row.isOpen" />
+             </el-form-item>
+           </template>
+           <el-form-item label="图片">
+             <div class="bulk-image-row">
+               <el-upload
+                 class="item-uploader"
+                 :auto-upload="false"
+                 :show-file-list="false"
+                 accept="image/*"
+                 :on-change="(file) => handleBulkItemImageChange(file, index)"
+               >
+                 <img v-if="row.image" :src="row.image" class="item-preview" />
+                 <el-icon v-else class="item-uploader-icon"><Plus /></el-icon>
+               </el-upload>
+               <el-button
+                 v-if="bulkItemRows.length > 1"
+                 type="danger"
+                 link
+                 @click="removeBulkItemRow(index)"
+               >
+                 删除本条
+               </el-button>
+             </div>
+           </el-form-item>
+         </el-form>
+       </div>
+       <template #footer>
+         <el-button @click="showBulkItemDialog = false">取消</el-button>
+         <el-button type="primary" :loading="bulkItemSaving" @click="saveBulkItems">
+           全部加入列表
+         </el-button>
+       </template>
+     </el-dialog>
      
    </div>
  </template>
@@ -657,7 +799,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search, Edit } from '@element-plus/icons-vue'
+import { Plus, Search, Edit, Upload } from '@element-plus/icons-vue'
 import { regionApi, uploadApi } from '@/api'
 
 const loading = ref(false)
@@ -671,6 +813,20 @@ const selectedRegion = ref(null)
 const regionDetail = ref(null)
 const detailLoading = ref(false)
 const editLoading = ref(false)
+
+// 地区特色批量上传
+const showBulkFeatureDialog = ref(false)
+const bulkFeatureSaving = ref(false)
+const bulkFeatureRows = ref([])
+let bulkFeatureKeySeed = 1
+
+// 大类项目批量上传
+const showBulkItemDialog = ref(false)
+const bulkItemSaving = ref(false)
+const bulkItemRows = ref([])
+const bulkItemCategoryType = ref('clothing')
+const bulkItemCategoryIndex = ref(0)
+let bulkItemKeySeed = 1
 
 // 地区列表数据
 const regions = ref([])
@@ -986,6 +1142,201 @@ const handleFeatureImageUpload = async (file) => {
   }
 }
 
+/**
+ * 地区特色批量上传：多条「标题 + 描述 + 图片」
+ */
+const createEmptyBulkFeatureRow = () => ({
+  _key: bulkFeatureKeySeed++,
+  title: '',
+  description: '',
+  image: '',
+  uploading: false
+})
+
+const openBulkFeatureDialog = () => {
+  bulkFeatureRows.value = [createEmptyBulkFeatureRow(), createEmptyBulkFeatureRow()]
+  showBulkFeatureDialog.value = true
+}
+
+const addBulkFeatureRow = () => {
+  bulkFeatureRows.value.push(createEmptyBulkFeatureRow())
+}
+
+const removeBulkFeatureRow = (index) => {
+  if (bulkFeatureRows.value.length <= 1) return
+  bulkFeatureRows.value.splice(index, 1)
+}
+
+const handleBulkFeatureImageChange = async (file, index) => {
+  const row = bulkFeatureRows.value[index]
+  if (!row || !file?.raw) return
+  if (!beforeIconUpload(file.raw)) return
+
+  row.uploading = true
+  try {
+    const formData = new FormData()
+    formData.append('image', file.raw)
+    const uploadResponse = await uploadApi.uploadImage(formData, 'admin')
+    if (uploadResponse.code === 200 && uploadResponse.data?.imageUrl) {
+      row.image = uploadResponse.data.imageUrl
+      if (!row.title) {
+        row.title = file.raw.name.replace(/\.[^.]+$/, '').trim()
+      }
+      ElMessage.success('图片上传成功')
+    } else {
+      ElMessage.error(uploadResponse.message || '图片上传失败')
+    }
+  } catch (error) {
+    console.error('批量特色图片上传失败:', error)
+    ElMessage.error('图片上传失败')
+  } finally {
+    row.uploading = false
+  }
+}
+
+const saveBulkFeatures = async () => {
+  const rows = bulkFeatureRows.value
+  if (!rows.length) {
+    ElMessage.warning('请至少添加一条')
+    return
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (!row.title?.trim()) {
+      ElMessage.error(`第 ${i + 1} 条请填写特色标题`)
+      return
+    }
+    if (!row.image) {
+      ElMessage.error(`第 ${i + 1} 条请上传特色图片`)
+      return
+    }
+  }
+
+  bulkFeatureSaving.value = true
+  try {
+    rows.forEach((row) => {
+      editForm.features.push({
+        title: row.title.trim(),
+        description: row.description || '',
+        image: row.image
+      })
+    })
+    ElMessage.success(`已加入 ${rows.length} 条地区特色，请点击底部「保存」写入数据库`)
+    showBulkFeatureDialog.value = false
+  } finally {
+    bulkFeatureSaving.value = false
+  }
+}
+
+/**
+ * 大类项目批量上传：名称、描述、价格/门票、可用/开放、图片
+ */
+const createEmptyBulkItemRow = (categoryType) => {
+  const row = {
+    _key: bulkItemKeySeed++,
+    name: '',
+    description: '',
+    image: '',
+    uploading: false
+  }
+  if (categoryType === 'landmark') {
+    row.ticketPrice = 0
+    row.isOpen = true
+  } else {
+    row.price = 0
+    row.isAvailable = true
+  }
+  return row
+}
+
+const openBulkItemDialog = (categoryType, categoryIndex) => {
+  bulkItemCategoryType.value = categoryType
+  bulkItemCategoryIndex.value = categoryIndex
+  bulkItemRows.value = [
+    createEmptyBulkItemRow(categoryType),
+    createEmptyBulkItemRow(categoryType)
+  ]
+  showBulkItemDialog.value = true
+}
+
+const addBulkItemRow = () => {
+  bulkItemRows.value.push(createEmptyBulkItemRow(bulkItemCategoryType.value))
+}
+
+const removeBulkItemRow = (index) => {
+  if (bulkItemRows.value.length <= 1) return
+  bulkItemRows.value.splice(index, 1)
+}
+
+const handleBulkItemImageChange = async (file, index) => {
+  const row = bulkItemRows.value[index]
+  if (!row || !file?.raw) return
+  if (!beforeIconUpload(file.raw)) return
+
+  row.uploading = true
+  try {
+    const formData = new FormData()
+    formData.append('image', file.raw)
+    const uploadResponse = await uploadApi.uploadImage(formData, 'admin')
+    if (uploadResponse.code === 200 && uploadResponse.data?.imageUrl) {
+      row.image = uploadResponse.data.imageUrl
+      if (!row.name) {
+        row.name = file.raw.name.replace(/\.[^.]+$/, '').trim()
+      }
+      ElMessage.success('图片上传成功')
+    } else {
+      ElMessage.error(uploadResponse.message || '图片上传失败')
+    }
+  } catch (error) {
+    console.error('批量项目图片上传失败:', error)
+    ElMessage.error('图片上传失败')
+  } finally {
+    row.uploading = false
+  }
+}
+
+const saveBulkItems = () => {
+  const rows = bulkItemRows.value
+  const categoryIndex = bulkItemCategoryIndex.value
+  const categoryType = bulkItemCategoryType.value
+
+  if (!editForm.categories[categoryIndex]) {
+    ElMessage.error('大类不存在')
+    return
+  }
+
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].name?.trim()) {
+      ElMessage.error(`第 ${i + 1} 条请填写名称`)
+      return
+    }
+  }
+
+  bulkItemSaving.value = true
+  try {
+    rows.forEach((row) => {
+      const item = {
+        name: row.name.trim(),
+        description: row.description || '',
+        image: row.image || ''
+      }
+      if (categoryType === 'landmark') {
+        item.ticketPrice = row.ticketPrice ?? 0
+        item.isOpen = row.isOpen !== false
+      } else {
+        item.price = row.price ?? 0
+        item.isAvailable = row.isAvailable !== false
+      }
+      editForm.categories[categoryIndex].items.push(item)
+    })
+    ElMessage.success(`已加入 ${rows.length} 条项目，请点击底部「保存」写入数据库`)
+    showBulkItemDialog.value = false
+  } finally {
+    bulkItemSaving.value = false
+  }
+}
+
 // 大类管理操作
 const addCategory = () => {
   currentCategory.value = null
@@ -1066,7 +1417,7 @@ const addItem = (categoryType, categoryIndex) => {
     image: '',
     categoryIndex: categoryIndex
   }
-  if (categoryType === 'landmarks') {
+  if (categoryType === 'landmark') {
     currentEditItem.value.ticketPrice = 0
     currentEditItem.value.isOpen = true
   }
@@ -1402,6 +1753,50 @@ onMounted(() => {
   align-items: center;
 }
 
+.feature-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.bulk-tip {
+  color: #909399;
+  font-size: 13px;
+}
+
+.bulk-row {
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  padding: 12px 12px 0;
+  margin-bottom: 12px;
+  background: #fafafa;
+}
+
+.bulk-row-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #303133;
+}
+
+.bulk-image-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .search-bar {
   margin-bottom: 20px;
 }
@@ -1626,11 +2021,6 @@ onMounted(() => {
 
 .category-card {
   margin-bottom: 10px;
-}
-
-.category-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* 地区特色轮播图样式 */
