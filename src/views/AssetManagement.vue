@@ -4,10 +4,16 @@
       <template #header>
         <div class="card-header">
           <span>资源图片管理</span>
-          <el-button type="primary" @click="showUploadDialog = true">
-            <el-icon><Plus /></el-icon>
-            上传图片
-          </el-button>
+          <div>
+            <el-button type="success" @click="showGenerate3dDialog = true">
+              <el-icon><MagicStick /></el-icon>
+              AI 生成3D
+            </el-button>
+            <el-button type="primary" @click="showUploadDialog = true">
+              <el-icon><Plus /></el-icon>
+              上传图片
+            </el-button>
+          </div>
         </div>
       </template>
       
@@ -142,85 +148,310 @@
         <el-button type="primary" @click="handleUpload" :loading="uploading">上传</el-button>
       </template>
     </el-dialog>
-    
-    <!-- 编辑图片对话框 -->
+
+    <!-- AI 生成3D 对话框 -->
     <el-dialog
-      v-model="showEditDialog"
-      title="编辑图片信息"
-      width="600px"
-      @close="resetEditForm"
+      v-model="showGenerate3dDialog"
+      title="AI 生成3D模型"
+      width="640px"
+      @close="resetGenerate3dForm"
     >
-      <el-form :model="editForm" :rules="editRules" ref="editFormRef" label-width="100px">
-        <el-form-item label="预览">
-          <el-image
-            v-if="String(editForm.contentType || '').startsWith('image/')"
-            :src="editForm.fileUrl"
-            fit="cover"
-            style="width: 200px; height: 200px;"
+      <el-alert
+        title="基于参考图生成带贴图的 GLB 3D 模型（火山引擎 Doubao-Seed3D-2.0），单次约 3~8 分钟，生成后自动入库并创建默认展示配置。"
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 16px;"
+      />
+      <el-form :model="generate3dForm" label-width="96px">
+        <el-form-item label="参考图" required>
+          <div class="gen3d-ref-row">
+            <div class="gen3d-ref-thumb">
+              <img v-if="generate3dForm.referencePreview" :src="generate3dForm.referencePreview" alt="参考图" />
+              <el-icon v-else><Picture /></el-icon>
+            </div>
+            <div class="gen3d-ref-action">
+              <el-upload
+                class="gen3d-uploader"
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleReferenceChange"
+                :before-upload="beforeUpload"
+                accept="image/*"
+              >
+                <el-button size="small" type="primary" plain :loading="referenceUploading">
+                  <el-icon><Upload /></el-icon>
+                  选择参考图
+                </el-button>
+              </el-upload>
+              <div class="gen3d-ref-tip">
+                请上传正面、清晰、背景干净的图片（人物/动物/物品均可），生成效果更佳
+              </div>
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="提示词">
+          <el-input
+            v-model="generate3dForm.prompt"
+            type="textarea"
+            :rows="2"
+            placeholder="可选，补充描述希望生成的效果，如：卡通风格、红色衣服"
           />
-          <el-link v-else :href="editForm.fileUrl" target="_blank" type="primary">下载</el-link>
         </el-form-item>
-        <el-form-item label="替换图片">
-          <el-upload
-            class="image-uploader"
-            :auto-upload="false"
-            :show-file-list="false"
-            :on-change="handleEditFileChange"
-            :before-upload="beforeUpload"
-            accept="image/*,.glb"
-            drag
-          >
-            <img v-if="editForm.previewUrl" :src="editForm.previewUrl" class="image-preview" />
-            <el-icon v-else class="image-uploader-icon"><Plus /></el-icon>
-            <div class="upload-tip">点击或拖拽图片到此处替换</div>
-          </el-upload>
-        </el-form-item>
-        <el-form-item label="文件名">
-          <el-input v-model="editForm.originalName" />
-        </el-form-item>
-        <el-form-item label="分类" prop="category">
-          <el-select v-model="editForm.category" placeholder="请选择分类" style="width: 100%;">
-            <el-option label="启动页" value="启动页" />
+        <el-form-item label="分类">
+          <el-select v-model="generate3dForm.category" style="width: 100%;">
             <el-option label="首页" value="首页" />
+            <el-option label="启动页" value="启动页" />
             <el-option label="游戏介绍界面" value="游戏介绍界面" />
             <el-option label="其他" value="other" />
           </el-select>
         </el-form-item>
-        <el-form-item label="描述" prop="description">
-          <el-input
-            v-model="editForm.description"
-            type="textarea"
-            :rows="3"
-            placeholder="请输入图片描述"
-          />
+        <el-form-item label="文件名">
+          <el-input v-model="generate3dForm.fileName" placeholder="可选，默认自动命名（.glb）" />
         </el-form-item>
-
-        <el-form-item v-if="isEditingGlb" label="3D展示配置">
-          <el-collapse v-model="glbPanelOpen">
-            <el-collapse-item name="glb" title="3D展示配置">
-              <el-form label-width="140px">
-                <el-form-item label="左偏移 model_left (rpx)">
-                  <el-slider v-model="glbConfig.model_left" :min="-200" :max="400" :step="1" show-input />
-                </el-form-item>
-                <el-form-item label="下偏移 model_bottom (rpx)">
-                  <el-slider v-model="glbConfig.model_bottom" :min="-200" :max="400" :step="1" show-input />
-                </el-form-item>
-                <el-form-item label="初始旋转 model_rotation (度)">
-                  <el-slider v-model="glbConfig.model_rotation" :min="-180" :max="180" :step="1" show-input />
-                </el-form-item>
-                <el-form-item label="亮度 model_brightness">
-                  <el-slider v-model="glbConfig.model_brightness" :min="0.1" :max="2.0" :step="0.1" show-input />
-                </el-form-item>
-
-                <el-form-item>
-                  <el-button @click="resetGlbConfig">重置默认值</el-button>
-                  <el-button type="primary" :loading="glbSaving" @click="saveGlbConfig">保存3D配置</el-button>
-                </el-form-item>
-              </el-form>
-            </el-collapse-item>
-          </el-collapse>
+        <el-form-item label="描述">
+          <el-input v-model="generate3dForm.description" placeholder="可选，入库后显示在资源列表" />
         </el-form-item>
       </el-form>
+      <template #footer>
+        <el-button @click="showGenerate3dDialog = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="generate3dSubmitting"
+          :disabled="!generate3dForm.referenceUrl"
+          @click="submitGenerate3d"
+        >
+          开始生成
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- AI 生成3D 进度弹窗 -->
+    <el-dialog
+      v-model="generate3dProgressVisible"
+      title="AI 生成3D 进度"
+      width="520px"
+      :show-close="generate3dTask && (generate3dTask.status === 'SUCCESS' || generate3dTask.status === 'FAILED')"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      @closed="stopGenerate3dPolling"
+    >
+      <div v-if="generate3dTask" class="gen3d-progress">
+        <div class="gen3d-progress-status">
+          <el-tag
+            :type="generate3dTask.status === 'SUCCESS' ? 'success' : (generate3dTask.status === 'FAILED' ? 'danger' : 'warning')"
+            size="large"
+          >
+            {{ generate3dStatusText(generate3dTask.status) }}
+          </el-tag>
+          <span class="gen3d-progress-stage">{{ generate3dTask.stage }}</span>
+        </div>
+        <el-progress
+          :percentage="generate3dTask.percent || 0"
+          :status="generate3dTask.status === 'FAILED' ? 'exception' : (generate3dTask.status === 'SUCCESS' ? 'success' : undefined)"
+          :stroke-width="18"
+          text-inside
+        />
+        <div v-if="generate3dTask.status === 'SUCCESS'" class="gen3d-progress-result">
+          <p>{{ generate3dTask.message }}</p>
+          <p>模型文件已存入资源列表（分类：{{ generate3dTask.category || '首页' }}），可在列表中编辑其 3D 展示参数。</p>
+        </div>
+        <div v-else-if="generate3dTask.status === 'FAILED'" class="gen3d-progress-error">
+          <p>{{ generate3dTask.error || generate3dTask.message }}</p>
+          <p class="gen3d-progress-tip">可关闭本窗口后重试；若多次失败请检查参考图或稍后再试。</p>
+        </div>
+        <div v-else class="gen3d-progress-tip">
+          生成期间可离开本页面，任务会在后台继续；刷新页面后也会自动恢复进度显示。
+        </div>
+      </div>
+      <template #footer>
+        <el-button v-if="generate3dTask && (generate3dTask.status === 'SUCCESS' || generate3dTask.status === 'FAILED')" type="primary" @click="closeGenerate3dProgress">
+          知道了
+        </el-button>
+        <el-button v-else @click="generate3dProgressVisible = false">后台运行</el-button>
+      </template>
+    </el-dialog>
+    
+    <!-- 编辑图片对话框：左侧参数编辑，右侧实时预览 -->
+    <el-dialog
+      v-model="showEditDialog"
+      title="编辑图片信息"
+      width="1120px"
+      top="5vh"
+      @close="resetEditForm"
+    >
+      <div class="edit-layout">
+        <!-- 左：参数编辑 -->
+        <div class="edit-left">
+          <el-form :model="editForm" :rules="editRules" ref="editFormRef" label-width="96px">
+            <!-- 紧凑替换区：小缩略图 + 上传入口，不再占大块空间 -->
+            <el-form-item label="替换文件">
+              <div class="replace-row">
+                <div class="replace-thumb">
+                  <img
+                    v-if="String(editForm.contentType || '').startsWith('image/') && editForm.fileUrl"
+                    :src="editForm.fileUrl"
+                    alt="预览"
+                  />
+                  <el-icon v-else><Picture /></el-icon>
+                </div>
+                <div class="replace-action">
+                  <el-upload
+                    class="replace-uploader"
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    :on-change="handleEditFileChange"
+                    :before-upload="beforeUpload"
+                    accept="image/*,.glb"
+                  >
+                    <el-button size="small" type="primary" plain>
+                      <el-icon><Upload /></el-icon>
+                      选择文件替换
+                    </el-button>
+                  </el-upload>
+                  <div class="replace-tip">支持图片 / .glb，点击按钮选择新文件</div>
+                </div>
+              </div>
+            </el-form-item>
+            <el-form-item label="文件名">
+              <el-input v-model="editForm.originalName" size="default" />
+            </el-form-item>
+            <el-form-item label="分类" prop="category">
+              <el-select v-model="editForm.category" placeholder="请选择分类" style="width: 100%;">
+                <el-option label="启动页" value="启动页" />
+                <el-option label="首页" value="首页" />
+                <el-option label="游戏介绍界面" value="游戏介绍界面" />
+                <el-option label="其他" value="other" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="描述" prop="description">
+              <el-input
+                v-model="editForm.description"
+                type="textarea"
+                :rows="2"
+                placeholder="请输入图片描述"
+              />
+            </el-form-item>
+          </el-form>
+
+          <!-- 3D 参数编辑（仅 .glb 文件展示） -->
+          <template v-if="isEditingGlb">
+            <div class="glb-param-title">
+              <span>3D 展示参数</span>
+              <span class="glb-param-sub">修改后点击「保存3D配置」生效，右侧可实时预览</span>
+            </div>
+            <el-form label-width="110px" class="glb-param-form">
+              <el-form-item label="水平位置">
+                <el-slider v-model="glbConfig.model_left" :min="-300" :max="500" :step="5" show-input />
+                <div class="glb-param-tip">单位 rpx，左 ← → 右，控制模型在小程序页面中的左右位置</div>
+              </el-form-item>
+              <el-form-item label="垂直位置">
+                <el-slider v-model="glbConfig.model_bottom" :min="-100" :max="600" :step="5" show-input />
+                <div class="glb-param-tip">单位 rpx，下 ← → 上，控制模型距离页面底部的高度</div>
+              </el-form-item>
+              <el-form-item label="初始朝向">
+                <el-slider v-model="glbConfig.model_rotation" :min="-180" :max="180" :step="5" show-input />
+                <div class="glb-param-tip">单位 度，模型加载完成时正面朝向的角度</div>
+              </el-form-item>
+              <el-form-item label="模型大小">
+                <el-slider v-model="glbConfig.model_scale" :min="0.3" :max="3" :step="0.1" show-input />
+                <div class="glb-param-tip">1.0 为默认适配大小，大于 1 放大、小于 1 缩小（小程序端生效）</div>
+              </el-form-item>
+              <el-form-item label="亮度">
+                <el-slider v-model="glbConfig.model_brightness" :min="0.1" :max="2.0" :step="0.1" show-input />
+                <div class="glb-param-tip">环境光与主光强度系数，画面偏暗时适当调高</div>
+              </el-form-item>
+              <el-form-item label="自动旋转速度">
+                <el-slider v-model="glbConfig.model_auto_speed" :min="0" :max="3" :step="0.1" show-input />
+                <div class="glb-param-tip">0 为不自动旋转，数值越大转得越快</div>
+              </el-form-item>
+              <el-form-item label="摆动幅度">
+                <el-slider v-model="glbConfig.model_auto_amp" :min="0" :max="30" :step="1" show-input />
+                <div class="glb-param-tip">单位 度，模型在初始朝向附近左右摆动的范围，0 为不摆动</div>
+              </el-form-item>
+              <el-form-item>
+                <el-button @click="resetGlbConfig">重置默认值</el-button>
+                <el-button type="primary" :loading="glbSaving" @click="saveGlbConfig">保存3D配置</el-button>
+                <el-button :loading="optimizing" @click="optimizeGlbFile">轻量化模型</el-button>
+              </el-form-item>
+              <div class="glb-optimize-tip">
+                当前体积约 {{ formatSize(editForm.fileSize) }}。AI 生成的模型常带 4K 贴图（40MB+），
+                点「轻量化模型」把贴图降到 1024 并重编码，通常可省 70%~90%，小程序加载明显变快。
+              </div>
+            </el-form>
+          </template>
+        </div>
+
+        <!-- 右：效果实时预览 -->
+        <div class="edit-right">
+          <div class="preview-panel">
+            <div class="preview-panel-title">效果预览</div>
+            <div class="preview-stage">
+              <model-viewer
+                v-if="isEditingGlb && editForm.fileUrl"
+                :key="previewKey"
+                :src="editForm.fileUrl"
+                :auto-rotate="previewAutoRotate && glbConfig.model_auto_speed > 0"
+                :rotation-per-second="`${Math.round(glbConfig.model_auto_speed * 30)}deg`"
+                :orientation="`0deg 0deg ${glbConfig.model_rotation}deg`"
+                :exposure="glbConfig.model_brightness"
+                environment-image="neutral"
+                shadow-intensity="0"
+                interaction-prompt="none"
+                camera-controls
+                touch-action="pan-y"
+                style="width: 100%; height: 420px; background: #f5f7fa;"
+                @load="onPreviewLoaded"
+                @error="onPreviewError"
+                @progress="onPreviewProgress"
+              />
+              <el-image
+                v-else-if="String(editForm.contentType || '').startsWith('image/') && editForm.fileUrl"
+                :src="editForm.fileUrl"
+                fit="contain"
+                style="width: 100%; height: 420px; background: #f5f7fa;"
+              />
+              <div v-else class="glb-preview-empty" style="height: 420px;">暂无预览</div>
+
+              <!-- 加载/失败遮罩：模型真正加载完成（load 事件）后才撤掉 -->
+              <div
+                v-if="isEditingGlb && editForm.fileUrl && previewState !== 'loaded'"
+                class="preview-mask"
+              >
+                <template v-if="previewState === 'error'">
+                  <div class="preview-mask-title">模型加载失败</div>
+                  <div class="preview-mask-sub">{{ previewError || '无法读取模型文件' }}</div>
+                  <div class="preview-mask-actions">
+                    <el-button size="small" @click="reloadPreview">重新加载</el-button>
+                    <a class="preview-mask-link" :href="editForm.fileUrl" target="_blank" rel="noopener">
+                      在新窗口打开
+                    </a>
+                  </div>
+                </template>
+                <template v-else>
+                  <el-icon class="preview-mask-icon is-loading"><Loading /></el-icon>
+                  <div class="preview-mask-title">
+                    模型加载中{{ previewPercent > 0 ? ` ${previewPercent}%` : '…' }}
+                  </div>
+                  <div class="preview-mask-sub">{{ previewSizeTip }}</div>
+                </template>
+              </div>
+            </div>
+          </div>
+          <div class="preview-hint">
+            <template v-if="isEditingGlb">
+              <div class="preview-rotate-toggle">
+                <el-checkbox v-model="previewAutoRotate" size="small">预览自动旋转</el-checkbox>
+              </div>
+              <div>
+                可拖拽旋转、滚轮缩放查看细节；左侧参数调整会即时反映到这里（大小参数在小程序端生效）
+              </div>
+            </template>
+            <template v-else> 当前文件的预览效果 </template>
+          </div>
+        </div>
+      </div>
+
       <template #footer>
         <el-button @click="showEditDialog = false">取消</el-button>
         <el-button type="primary" @click="handleUpdate" :loading="updating">保存</el-button>
@@ -230,10 +461,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
-import { assetApi, glbConfigApi } from '@/api'
+import { Plus, Search, Upload, Picture, MagicStick, Loading } from '@element-plus/icons-vue'
+import { assetApi, glbConfigApi, model3dApi } from '@/api'
 
 const loading = ref(false)
 const uploading = ref(false)
@@ -257,13 +488,100 @@ const updateIsMobile = () => {
 }
 
 const isEditingGlb = ref(false)
-const glbPanelOpen = ref([])
 const glbSaving = ref(false)
+
+// ---- GLB 预览加载状态（原来的 poster 槽在加载失败时永远不会消失，导致一直"模型加载中"）----
+const previewKey = ref(0)
+const previewState = ref('loading') // loading | loaded | error
+const previewPercent = ref(0)
+const previewError = ref('')
+const previewAutoRotate = ref(false) // 默认不自动旋转，方便确认"初始朝向"是否正面
+
+const previewSizeTip = computed(() => {
+  const size = Number(editForm.value.fileSize || 0)
+  if (!size) return '首次打开需要下载模型文件，请稍候'
+  const mb = size / 1024 / 1024
+  return `文件约 ${mb >= 1 ? mb.toFixed(1) + ' MB' : Math.round(size / 1024) + ' KB'}，首次打开需要下载`
+})
+
+const resetPreviewState = () => {
+  previewState.value = 'loading'
+  previewPercent.value = 0
+  previewError.value = ''
+}
+
+const onPreviewLoaded = () => {
+  previewState.value = 'loaded'
+  previewPercent.value = 100
+}
+
+const onPreviewProgress = (e) => {
+  const p = Number(e && e.detail && e.detail.totalProgress)
+  if (!Number.isFinite(p)) return
+  previewPercent.value = Math.max(0, Math.min(100, Math.round(p * 100)))
+}
+
+const onPreviewError = (e) => {
+  const detail = (e && e.detail) || {}
+  previewState.value = 'error'
+  previewError.value =
+    detail.type === 'loadfailure'
+      ? '模型文件读取失败（可能被跨域策略拦截或文件损坏）'
+      : String(detail.sourceError?.message || detail.type || '未知错误')
+  console.error('[3D预览] 加载失败', detail)
+}
+
+const reloadPreview = () => {
+  resetPreviewState()
+  previewKey.value += 1
+}
+
+// ---- GLB 轻量化 ----
+const optimizing = ref(false)
+
+const formatSize = (bytes) => {
+  const n = Number(bytes || 0)
+  if (!n) return '未知'
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB'
+  return Math.round(n / 1024) + ' KB'
+}
+
+const optimizeGlbFile = async () => {
+  if (!editForm.value.id) return
+  optimizing.value = true
+  try {
+    const res = await assetApi.optimizeGlb(editForm.value.id, 1024)
+    const data = res?.data || {}
+    if (res && res.code !== undefined && res.code !== 200) {
+      ElMessage.error(res.msg || '处理失败')
+      return
+    }
+    if (!data.changed) {
+      ElMessage.info(`已经是紧凑体积（${formatSize(data.beforeBytes)}），无需再压缩`)
+      return
+    }
+    editForm.value.fileSize = data.afterBytes
+    ElMessage.success(
+      `已压缩：${formatSize(data.beforeBytes)} → ${formatSize(data.afterBytes)}（省 ${data.savedPercent}%）`
+    )
+    // 文件内容变了，重新加载预览（URL 不变，需要强制重建元素）
+    reloadPreview()
+    loadImageList()
+  } catch (e) {
+    ElMessage.error('处理失败：' + (e.message || '未知错误'))
+  } finally {
+    optimizing.value = false
+  }
+}
+
 const glbConfig = ref({
   model_left: 20,
   model_bottom: 30,
   model_rotation: 0,
-  model_brightness: 0.8
+  model_brightness: 0.8,
+  model_scale: 1,
+  model_auto_speed: 1.2,
+  model_auto_amp: 10
 })
 
 const resetGlbConfig = () => {
@@ -271,7 +589,10 @@ const resetGlbConfig = () => {
     model_left: 20,
     model_bottom: 30,
     model_rotation: 0,
-    model_brightness: 0.8
+    model_brightness: 0.8,
+    model_scale: 1,
+    model_auto_speed: 1.2,
+    model_auto_amp: 10
   }
 }
 
@@ -284,7 +605,10 @@ const loadGlbConfig = async (assetImageId) => {
         model_left: res.data.modelLeft ?? 20,
         model_bottom: res.data.modelBottom ?? 30,
         model_rotation: res.data.modelRotation ?? 0,
-        model_brightness: res.data.modelBrightness ?? 0.8
+        model_brightness: res.data.modelBrightness ?? 0.8,
+        model_scale: res.data.modelScale ?? 1,
+        model_auto_speed: res.data.modelAutoSpeed ?? 1.2,
+        model_auto_amp: res.data.modelAutoAmp ?? 10
       }
     } else {
       resetGlbConfig()
@@ -302,7 +626,10 @@ const saveGlbConfig = async () => {
       modelLeft: glbConfig.value.model_left,
       modelBottom: glbConfig.value.model_bottom,
       modelRotation: glbConfig.value.model_rotation,
-      modelBrightness: glbConfig.value.model_brightness
+      modelBrightness: glbConfig.value.model_brightness,
+      modelScale: glbConfig.value.model_scale,
+      modelAutoSpeed: glbConfig.value.model_auto_speed,
+      modelAutoAmp: glbConfig.value.model_auto_amp
     }
     const res = await glbConfigApi.saveByAssetImageId(editForm.value.id, payload)
     if (res.code === 200) {
@@ -315,6 +642,165 @@ const saveGlbConfig = async () => {
     ElMessage.error('保存失败')
   } finally {
     glbSaving.value = false
+  }
+}
+
+// ==================== AI 生成3D ====================
+const showGenerate3dDialog = ref(false)
+const generate3dSubmitting = ref(false)
+const referenceUploading = ref(false)
+const generate3dForm = ref({
+  referenceFile: null,
+  referenceUrl: '',
+  referencePreview: '',
+  prompt: '',
+  category: '首页',
+  fileName: '',
+  description: ''
+})
+const generate3dProgressVisible = ref(false)
+const generate3dTask = ref(null)
+let generate3dPollTimer = null
+
+const resetGenerate3dForm = () => {
+  generate3dForm.value = {
+    referenceFile: null,
+    referenceUrl: '',
+    referencePreview: '',
+    prompt: '',
+    category: '首页',
+    fileName: '',
+    description: ''
+  }
+}
+
+// 选择参考图：先传到 OSS 拿到公网 URL（不写入资源库，避免污染列表）
+const handleReferenceChange = async (file) => {
+  const raw = file && file.raw
+  if (!raw) return
+  const isImage = raw.type ? raw.type.startsWith('image/') : /\.(png|jpe?g|webp)$/i.test(raw.name || '')
+  if (!isImage) {
+    ElMessage.error('参考图只能是图片文件')
+    return
+  }
+  const maxMb = 10
+  const isLtMax = raw.size / 1024 / 1024 < maxMb
+  if (!isLtMax) {
+    ElMessage.error(`参考图大小不能超过 ${maxMb}MB!`)
+    return
+  }
+  referenceUploading.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', raw)
+    const res = await model3dApi.uploadReference(fd)
+    if (res.code === 200 && res.data && res.data.url) {
+      generate3dForm.value.referenceUrl = res.data.url
+      generate3dForm.value.referencePreview = res.data.url
+      ElMessage.success('参考图已就绪')
+    } else {
+      ElMessage.error(res.msg || res.message || '参考图上传失败')
+    }
+  } catch (e) {
+    console.error('参考图上传失败:', e)
+    ElMessage.error('参考图上传失败')
+  } finally {
+    referenceUploading.value = false
+  }
+}
+
+const submitGenerate3d = async () => {
+  if (!generate3dForm.value.referenceUrl) {
+    ElMessage.error('请先上传参考图')
+    return
+  }
+  generate3dSubmitting.value = true
+  try {
+    const res = await model3dApi.generate({
+      referenceImageUrl: generate3dForm.value.referenceUrl,
+      prompt: generate3dForm.value.prompt || '',
+      category: generate3dForm.value.category || '首页',
+      fileName: generate3dForm.value.fileName || '',
+      description: generate3dForm.value.description || ''
+    })
+    if (res.code === 200 && res.data && res.data.taskId) {
+      generate3dTask.value = res.data
+      generate3dProgressVisible.value = true
+      showGenerate3dDialog.value = false
+      startGenerate3dPolling(res.data.taskId)
+    } else {
+      ElMessage.error(res.msg || res.message || '提交失败')
+    }
+  } catch (e) {
+    console.error('提交3D生成失败:', e)
+    ElMessage.error(e.message || '提交失败')
+  } finally {
+    generate3dSubmitting.value = false
+  }
+}
+
+const startGenerate3dPolling = (taskId) => {
+  stopGenerate3dPolling()
+  const poll = async () => {
+    try {
+      const res = await model3dApi.getTask(taskId)
+      if (res.code === 200 && res.data) {
+        generate3dTask.value = res.data
+        if (res.data.status === 'SUCCESS') {
+          stopGenerate3dPolling()
+          ElMessage.success('3D模型生成成功，已加入资源列表')
+          loadImageList()
+          return
+        }
+        if (res.data.status === 'FAILED') {
+          stopGenerate3dPolling()
+          return
+        }
+      }
+    } catch (e) {
+      console.warn('轮询3D任务失败', e)
+    }
+    generate3dPollTimer = setTimeout(poll, 3000)
+  }
+  generate3dPollTimer = setTimeout(poll, 1500)
+}
+
+const stopGenerate3dPolling = () => {
+  if (generate3dPollTimer) {
+    clearTimeout(generate3dPollTimer)
+    generate3dPollTimer = null
+  }
+}
+
+const closeGenerate3dProgress = () => {
+  generate3dProgressVisible.value = false
+  stopGenerate3dPolling()
+}
+
+const generate3dStatusText = (status) => {
+  const map = {
+    QUEUED: '排队中',
+    RUNNING: '生成中',
+    SUCCESS: '已完成',
+    FAILED: '失败'
+  }
+  return map[status] || status
+}
+
+// 刷新页面后恢复进行中的任务（最多展示最近一个）
+const restoreGenerate3dTasks = async () => {
+  try {
+    const res = await model3dApi.recentTasks(5)
+    if (res.code === 200 && Array.isArray(res.data)) {
+      const running = res.data.find((t) => t.status === 'RUNNING' || t.status === 'QUEUED')
+      if (running) {
+        generate3dTask.value = running
+        generate3dProgressVisible.value = true
+        startGenerate3dPolling(running.taskId)
+      }
+    }
+  } catch (e) {
+    // 静默失败：不影响页面正常使用
   }
 }
 
@@ -352,7 +838,6 @@ const resetEditForm = () => {
   editForm.value.file = null
   editForm.value.previewUrl = ''
   isEditingGlb.value = false
-  glbPanelOpen.value = []
   if (editFormRef.value) {
     editFormRef.value.clearValidate()
   }
@@ -360,19 +845,32 @@ const resetEditForm = () => {
 
 // 编辑替换文件选择
 const handleEditFileChange = (file) => {
-  editForm.value.file = file.raw
-  if (file?.raw?.type && String(file.raw.type).startsWith('image/')) {
+  const raw = file && file.raw
+  editForm.value.file = raw || null
+  if (raw && raw.size) editForm.value.fileSize = raw.size
+
+  if (raw && raw.type && String(raw.type).startsWith('image/')) {
     const reader = new FileReader()
     reader.onload = (e) => {
       editForm.value.previewUrl = e.target.result
       // 预览图优先展示替换后的
       editForm.value.fileUrl = e.target.result
-      editForm.value.contentType = file.raw.type
+      editForm.value.contentType = raw.type
     }
-    reader.readAsDataURL(file.raw)
-  } else {
-    editForm.value.previewUrl = ''
-    editForm.value.contentType = file?.raw?.type || 'model/gltf-binary'
+    reader.readAsDataURL(raw)
+    return
+  }
+
+  // GLB：直接用本地 blob 预览替换后的模型（不必先上传），并重置加载状态
+  editForm.value.previewUrl = ''
+  editForm.value.contentType = (raw && raw.type) || 'model/gltf-binary'
+  if (raw) {
+    if (editForm.value._blobUrl) URL.revokeObjectURL(editForm.value._blobUrl)
+    const blobUrl = URL.createObjectURL(raw)
+    editForm.value._blobUrl = blobUrl
+    editForm.value.fileUrl = blobUrl
+    resetPreviewState()
+    previewKey.value += 1
   }
 }
 
@@ -519,11 +1017,18 @@ const resetUploadForm = () => {
 
 // 编辑图片
 const editImage = (row) => {
+  // 释放上一次替换文件产生的 blob URL，避免内存泄漏
+  const prevBlob = editForm.value && editForm.value._blobUrl
+  if (prevBlob) {
+    try { URL.revokeObjectURL(prevBlob) } catch (e) {}
+  }
+
   editForm.value = {
     id: row.id,
     originalName: row.originalName,
     fileUrl: row.fileUrl,
     contentType: row.contentType,
+    fileSize: row.fileSize || 0,
     file: null,
     previewUrl: '',
     category: row.category || '',
@@ -533,7 +1038,8 @@ const editImage = (row) => {
   const name = String(row.originalName || '').toLowerCase()
   const ct = String(row.contentType || '').toLowerCase()
   isEditingGlb.value = name.endsWith('.glb') || ct === 'model/gltf-binary'
-  glbPanelOpen.value = isEditingGlb.value ? ['glb'] : []
+  resetPreviewState()
+  previewAutoRotate.value = false
   if (isEditingGlb.value) {
     loadGlbConfig(row.id)
   }
@@ -650,10 +1156,12 @@ onMounted(() => {
   updateIsMobile()
   window.addEventListener('resize', updateIsMobile)
   loadImageList()
+  restoreGenerate3dTasks()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateIsMobile)
+  stopGenerate3dPolling()
 })
 </script>
 
@@ -666,6 +1174,83 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.card-header > div {
+  display: flex;
+  gap: 10px;
+}
+
+/* AI 生成3D 对话框 */
+.gen3d-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.gen3d-ref-thumb {
+  width: 88px;
+  height: 88px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f7fa;
+  color: #909399;
+  font-size: 26px;
+  flex-shrink: 0;
+}
+
+.gen3d-ref-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gen3d-ref-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gen3d-ref-tip {
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.5;
+  max-width: 380px;
+}
+
+.gen3d-progress-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.gen3d-progress-stage {
+  font-size: 13px;
+  color: #606266;
+}
+
+.gen3d-progress-result,
+.gen3d-progress-error {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #606266;
+  line-height: 1.7;
+}
+
+.gen3d-progress-error {
+  color: #f56c6c;
+}
+
+.gen3d-progress-tip {
+  margin-top: 14px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.6;
 }
 
 .search-bar {
@@ -730,6 +1315,216 @@ onBeforeUnmount(() => {
   color: #606266;
   font-size: 12px;
   margin-top: 10px;
+}
+
+/* 3D 配置面板：实时预览 + 参数说明 */
+/* 编辑弹窗：左参数 + 右预览 双栏布局 */
+.edit-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.edit-left {
+  flex: 1;
+  min-width: 420px;
+}
+
+.edit-right {
+  width: 480px;
+  flex-shrink: 0;
+  /* 右侧预览整体下移并相对左栏垂直居中，视觉更平衡 */
+  align-self: center;
+  margin-top: 24px;
+  position: sticky;
+  top: 16px;
+}
+
+/* 预览舞台：模型 + 加载/失败遮罩 */
+.preview-stage {
+  position: relative;
+  background: #f5f7fa;
+}
+
+.preview-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(245, 247, 250, 0.94);
+  z-index: 2;
+}
+
+.preview-mask-icon {
+  font-size: 26px;
+  color: #409eff;
+}
+
+.preview-mask-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.preview-mask-sub {
+  font-size: 12px;
+  color: #909399;
+  max-width: 92%;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.preview-mask-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.preview-mask-link {
+  font-size: 12px;
+  color: #409eff;
+  text-decoration: none;
+}
+
+.preview-rotate-toggle {
+  margin-bottom: 6px;
+}
+
+/* 紧凑替换区 */
+.replace-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.replace-thumb {
+  width: 72px;
+  height: 72px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f7fa;
+  color: #909399;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.replace-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.replace-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.replace-tip {
+  font-size: 12px;
+  color: #909399;
+}
+
+/* 右侧预览面板 */
+.preview-panel {
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.preview-panel-title {
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+  border-bottom: 1px solid #ebeef5;
+  background: #fafafa;
+}
+
+.preview-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 3D 参数区 */
+.glb-param-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #ebeef5;
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.glb-param-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: #909399;
+}
+
+.glb-param-form .el-slider {
+  margin-right: 130px;
+}
+
+@media (max-width: 1080px) {
+  .edit-layout {
+    flex-direction: column;
+  }
+
+  .edit-left {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .edit-right {
+    width: 100%;
+  }
+}
+
+.glb-preview-empty {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #909399;
+  font-size: 13px;
+  background: #f5f7fa;
+}
+
+.glb-param-tip {
+  font-size: 12px;
+  color: #909399;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.glb-optimize-tip {
+  margin: -4px 0 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #606266;
+  background: #f4f8ff;
+  border: 1px solid #d9ecff;
+  border-radius: 6px;
 }
 
 .pagination {

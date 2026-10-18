@@ -12,21 +12,29 @@
             <el-button type="primary" :loading="importing">上传.xlsx并导入</el-button>
           </el-upload>
 
-          <el-button
-            type="success"
-            :loading="ttsLoading"
-            @click="handleBatchTts"
-          >
-            批量生成音频
-          </el-button>
+          <el-dropdown trigger="click" @command="handleTtsCommand">
+            <el-button type="success" :loading="ttsLoading">
+              生成音频<el-icon class="el-icon--right"><arrow-down /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="missing_all">按筛选生成</el-dropdown-item>
+                <el-dropdown-item command="missing_selected">按选择生成</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
 
-          <el-button
-            type="warning"
-            :loading="regenLoading"
-            @click="handleRegenerateTts"
-          >
-            重新生成音频
-          </el-button>
+          <el-dropdown trigger="click" @command="handleRegenCommand">
+            <el-button type="warning" :loading="regenLoading">
+              重新生成音频<el-icon class="el-icon--right"><arrow-down /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="regen_all">按筛选生成</el-dropdown-item>
+                <el-dropdown-item command="regen_selected">按选择生成</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
 
           <el-button
             type="danger"
@@ -104,6 +112,9 @@
       </div>
     </el-card>
 
+    <!-- 批量生成音频：实时进度（组件复用） -->
+    <TtsTaskProgressDialog v-model="taskDialogVisible" :progress="taskProgress" />
+
     <el-dialog v-model="viewDialog.visible" title="题目详情" width="720px">
       <el-descriptions :column="1" border>
         <el-descriptions-item label="ID">{{ viewDialog.data?.id }}</el-descriptions-item>
@@ -171,8 +182,11 @@
 <script setup>
 import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown } from '@element-plus/icons-vue'
 import * as XLSX from 'xlsx'
 import { cantoneseTestApi } from '@/api'
+import TtsTaskProgressDialog from '@/components/TtsTaskProgressDialog.vue'
+import { useTtsTask } from '@/composables/useTtsTask'
 
 const EXPECTED_HEADERS = ['题目ID', '等级', '题型', '题目文本', '选项A', '选项B', '选项C', '选项D', '正确答案']
 
@@ -265,32 +279,56 @@ const resetFilters = () => {
   loadData()
 }
 
-const handleBatchTts = async () => {
-  ttsLoading.value = true
-  try {
-    const res = await cantoneseTestApi.batchGenerateListeningAudio({
-      level: filters.level || undefined,
-      onlyMissing: true
-    })
-    if (res?.code !== 200) {
-      throw new Error(res?.message || '生成失败')
-    }
-    const data = res.data || {}
-    ElMessage.success(`生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '生成失败明细', {
-        confirmButtonText: '知道了',
-        type: 'warning'
-      })
-    }
-    await loadData()
-  } catch (e) {
-    ElMessage.error(e.message || '生成失败')
-  } finally {
-    ttsLoading.value = false
-  }
+// 批量 TTS 任务进度（异步 + 轮询）
+// 注意：必须传惰性包装 () => loadData()，直接传 loadData 会因 const 的暂时性死区(TDZ)
+// 在组件初始化阶段抛 ReferenceError，导致整个页面白屏。
+const {
+  taskDialogVisible,
+  taskProgress,
+  runTask,
+  restore: restoreRunningTask,
+  stopPolling
+} = useTtsTask(() => loadData())
+
+const handleTtsCommand = cmd => {
+  if (cmd === 'missing_all') return handleBatchTts()
+  if (cmd === 'missing_selected') return handleSelectedBatchTts()
 }
 
+const handleRegenCommand = cmd => {
+  if (cmd === 'regen_all') return handleRegenerateTts()
+  if (cmd === 'regen_selected') return handleSelectedRegenerateTts()
+}
+
+// 按筛选生成（只补缺失）
+const handleBatchTts = async () => {
+  await runTask(
+    () => cantoneseTestApi.batchGenerateListeningAudioAsync({
+      level: filters.level || undefined,
+      onlyMissing: true,
+      force: false
+    }),
+    ttsLoading
+  )
+}
+
+// 按勾选生成（只补缺失）：用于个别题目音频缺失时单独补，不重跑全量
+const handleSelectedBatchTts = async () => {
+  if (!selectedIds.value.length) {
+    ElMessage.warning('请先勾选题目')
+    return
+  }
+  await runTask(
+    () => cantoneseTestApi.batchGenerateListeningAudioByIdsAsync({
+      ids: selectedIds.value,
+      onlyMissing: true,
+      force: false
+    }),
+    ttsLoading
+  )
+}
+
+// 按筛选重新生成（覆盖旧音频）
 const handleRegenerateTts = async () => {
   if (filters.questionType && filters.questionType !== '听力') {
     ElMessage.warning('重新生成音频仅针对“听力”题型')
@@ -307,28 +345,41 @@ const handleRegenerateTts = async () => {
     return
   }
 
-  regenLoading.value = true
-  try {
-    const res = await cantoneseTestApi.regenerateListeningAudio({
-      level: filters.level || undefined
-    })
-    if (res?.code !== 200) {
-      throw new Error(res?.message || '重新生成失败')
-    }
-    const data = res.data || {}
-    ElMessage.success(`重新生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '重新生成失败明细', {
-        confirmButtonText: '知道了',
-        type: 'warning'
-      })
-    }
-    await loadData()
-  } catch (e) {
-    ElMessage.error(e.message || '重新生成失败')
-  } finally {
-    regenLoading.value = false
+  await runTask(
+    () => cantoneseTestApi.batchGenerateListeningAudioAsync({
+      level: filters.level || undefined,
+      onlyMissing: false,
+      force: true
+    }),
+    regenLoading
+  )
+}
+
+// 按勾选重新生成（覆盖旧音频）：用于个别题目效果不满意时单独重跑
+const handleSelectedRegenerateTts = async () => {
+  if (!selectedIds.value.length) {
+    ElMessage.warning('请先勾选题目')
+    return
   }
+
+  try {
+    await ElMessageBox.confirm(
+      '该操作会删除OSS中的旧音频，并按当前TTS配置重新生成并覆盖数据库音频URL。确认继续？',
+      '重新生成选中题目音频',
+      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
+
+  await runTask(
+    () => cantoneseTestApi.batchGenerateListeningAudioByIdsAsync({
+      ids: selectedIds.value,
+      onlyMissing: false,
+      force: true
+    }),
+    regenLoading
+  )
 }
 
 const normalizeHeader = input => {
@@ -523,10 +574,12 @@ onMounted(() => {
   updateIsMobile()
   window.addEventListener('resize', updateIsMobile)
   loadData()
+  restoreRunningTask()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateIsMobile)
+  stopPolling()
 })
 </script>
 

@@ -90,11 +90,47 @@
         <el-table-column prop="sceneId" label="场景ID" width="90" />
         <el-table-column prop="levelNo" label="关卡" width="70" />
         <el-table-column prop="questionType" label="题型" width="70" />
-        <el-table-column prop="stemZh" label="题干中文" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="stemYue" label="题干粤语" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="audioOssUrl" label="题干音频" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="imageUrlsJson" label="图片" min-width="160" show-overflow-tooltip />
-        <el-table-column label="操作" width="180" :fixed="isMobile ? false : 'right'">
+        <el-table-column prop="stemZh" label="题干中文" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="stemYue" label="题干粤语" min-width="180" show-overflow-tooltip />
+        <el-table-column label="题干音频" width="200">
+          <template #default="scope">
+            <div v-if="scope.row.audioOssUrl" class="audio-cell">
+              <audio
+                class="audio-player"
+                controls
+                preload="none"
+                :src="scope.row.audioOssUrl"
+              />
+              <div class="cell-links">
+                <el-link type="primary" :href="scope.row.audioOssUrl" target="_blank" :underline="false">新窗口打开</el-link>
+              </div>
+            </div>
+            <el-tag v-else type="info" size="small" effect="plain">未生成</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="图片" width="210">
+          <template #default="scope">
+            <div v-if="getImageUrls(scope.row).length" class="img-cell">
+              <el-image
+                v-for="(url, idx) in getImageUrls(scope.row)"
+                :key="idx"
+                class="img-thumb"
+                :src="url"
+                :preview-src-list="getImageUrls(scope.row)"
+                :initial-index="idx"
+                fit="cover"
+                preview-teleported
+                :hide-on-click-modal="true"
+              >
+                <template #error>
+                  <div class="img-thumb-err">失效</div>
+                </template>
+              </el-image>
+            </div>
+            <el-tag v-else type="info" size="small" effect="plain">{{ scope.row.questionType === 1 ? '未配图' : '—' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" :fixed="isMobile ? false : 'right'">
           <template #default="scope">
             <el-button
               v-if="scope.row.questionType === 1"
@@ -121,6 +157,9 @@
         />
       </div>
     </el-card>
+
+    <!-- 批量生成音频：实时进度（组件复用） -->
+    <TtsTaskProgressDialog v-model="taskDialogVisible" :progress="taskProgress" />
 
     <el-dialog v-model="imageUploadDialogVisible" title="题型1：按选项上传图片" width="720px">
       <div v-if="imageUploadRow" class="img-upload-dialog">
@@ -159,6 +198,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import * as XLSX from 'xlsx'
 import { gameAdminApi, uploadApi } from '@/api'
+import TtsTaskProgressDialog from '@/components/TtsTaskProgressDialog.vue'
+import { useTtsTask } from '@/composables/useTtsTask'
 
 const EXPECTED_HEADERS = ['场景ID', '关卡号', '题型', '题干中文', '题干粤语', '选项JSON', '正确答案', '需要TTS']
 
@@ -192,9 +233,27 @@ const imageUploadRow = ref(null)
 const imageUploadSlots = ref([])
 const imageUploadUrls = reactive({ A: '', B: '', C: '', D: '' })
 
+/** 从行的 imageUrlsJson 解析出有效图片列表 */
+const getImageUrls = (row) => {
+  if (!row) return []
+  const arr = safeJsonParse(row.imageUrlsJson || '[]', [])
+  return Array.isArray(arr) ? arr.map(u => String(u || '').trim()).filter(Boolean) : []
+}
+
 const onSelectionChange = (rows) => {
   selectedRows.value = Array.isArray(rows) ? rows : []
 }
+
+// 批量 TTS 任务进度（异步 + 轮询）
+// 注意：必须传惰性包装 () => loadTable()，直接传 loadTable 会因 const 的暂时性死区(TDZ)
+// 在组件初始化阶段抛 ReferenceError，导致整个页面白屏。
+const {
+  taskDialogVisible,
+  taskProgress,
+  runTask,
+  restore: restoreRunningTask,
+  stopPolling
+} = useTtsTask(() => loadTable())
 
 const handleTtsCommand = (cmd) => {
   if (cmd === 'missing_all') return handleBatchTts()
@@ -379,21 +438,10 @@ const handleSelectedBatchTts = async () => {
     ElMessage.warning('请先勾选题目')
     return
   }
-  ttsLoading.value = true
-  try {
-    const res = await gameAdminApi.batchGenerateGameQuestionAudioByIds({ questionIds: ids, onlyMissing: true })
-    if (res?.code !== 200) throw new Error(res?.message || '生成失败')
-    const data = res.data || {}
-    ElMessage.success(`生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-    await loadTable()
-  } catch (e) {
-    ElMessage.error(e.message || '生成失败')
-  } finally {
-    ttsLoading.value = false
-  }
+  await runTask(
+    () => gameAdminApi.batchGenerateGameQuestionAudioByIdsAsync({ questionIds: ids, onlyMissing: true, force: false }),
+    ttsLoading
+  )
 }
 
 const handleSelectedRegenerateTts = async () => {
@@ -412,21 +460,10 @@ const handleSelectedRegenerateTts = async () => {
     return
   }
 
-  regenLoading.value = true
-  try {
-    const res = await gameAdminApi.regenerateGameQuestionAudioByIds({ questionIds: ids })
-    if (res?.code !== 200) throw new Error(res?.message || '重新生成失败')
-    const data = res.data || {}
-    ElMessage.success(`重新生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '重新生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-    await loadTable()
-  } catch (e) {
-    ElMessage.error(e.message || '重新生成失败')
-  } finally {
-    regenLoading.value = false
-  }
+  await runTask(
+    () => gameAdminApi.batchGenerateGameQuestionAudioByIdsAsync({ questionIds: ids, onlyMissing: false, force: true }),
+    regenLoading
+  )
 }
 
 const validateXlsxHeaders = async file => {
@@ -555,25 +592,15 @@ const handleFileChange = async uploadFile => {
 }
 
 const handleBatchTts = async () => {
-  ttsLoading.value = true
-  try {
-    const res = await gameAdminApi.batchGenerateGameQuestionAudio({
+  await runTask(
+    () => gameAdminApi.batchGenerateGameQuestionAudioAsync({
       sceneId: filters.sceneId || undefined,
       levelNo: filters.levelNo || undefined,
-      onlyMissing: true
-    })
-    if (res?.code !== 200) throw new Error(res?.message || '生成失败')
-
-    const data = res.data || {}
-    ElMessage.success(`生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-  } catch (e) {
-    ElMessage.error(e.message || '生成失败')
-  } finally {
-    ttsLoading.value = false
-  }
+      onlyMissing: true,
+      force: false
+    }),
+    ttsLoading
+  )
 }
 
 const handleRegenerateTts = async () => {
@@ -587,24 +614,15 @@ const handleRegenerateTts = async () => {
     return
   }
 
-  regenLoading.value = true
-  try {
-    const res = await gameAdminApi.regenerateGameQuestionAudio({
+  await runTask(
+    () => gameAdminApi.batchGenerateGameQuestionAudioAsync({
       sceneId: filters.sceneId || undefined,
-      levelNo: filters.levelNo || undefined
-    })
-    if (res?.code !== 200) throw new Error(res?.message || '重新生成失败')
-
-    const data = res.data || {}
-    ElMessage.success(`重新生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '重新生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-  } catch (e) {
-    ElMessage.error(e.message || '重新生成失败')
-  } finally {
-    regenLoading.value = false
-  }
+      levelNo: filters.levelNo || undefined,
+      onlyMissing: false,
+      force: true
+    }),
+    regenLoading
+  )
 }
 
 onMounted(() => {
@@ -612,10 +630,12 @@ onMounted(() => {
   window.addEventListener('resize', updateIsMobile)
   loadScenes()
   loadTable()
+  restoreRunningTask()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateIsMobile)
+  stopPolling()
 })
 </script>
 
@@ -708,4 +728,55 @@ onBeforeUnmount(() => {
   line-height: 1.4;
   word-break: break-all;
 }
+
+/* 表格内音频播放 */
+.audio-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.audio-player {
+  width: 100%;
+  height: 32px;
+}
+
+.cell-links {
+  line-height: 1.2;
+}
+
+.cell-links .el-link {
+  font-size: 12px;
+}
+
+/* 表格内图片缩略图 */
+.img-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.img-thumb {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: zoom-in;
+  background: #fafafa;
+}
+
+.img-thumb-err {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--el-color-danger);
+  background: var(--el-fill-color-light);
+}
+
 </style>

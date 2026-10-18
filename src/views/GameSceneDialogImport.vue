@@ -12,9 +12,29 @@
             <el-button type="primary" :loading="importing">上传.xlsx并导入</el-button>
           </el-upload>
 
-          <el-button type="success" :loading="ttsLoading" @click="handleBatchTts">批量生成音频</el-button>
+          <el-dropdown trigger="click" @command="handleTtsCommand">
+            <el-button type="success" :loading="ttsLoading">
+              生成音频<el-icon class="el-icon--right"><arrow-down /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="missing_all">按筛选生成</el-dropdown-item>
+                <el-dropdown-item command="missing_selected">按选择生成</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
 
-          <el-button type="warning" :loading="regenLoading" @click="handleRegenerateTts">重新生成音频</el-button>
+          <el-dropdown trigger="click" @command="handleRegenCommand">
+            <el-button type="warning" :loading="regenLoading">
+              重新生成音频<el-icon class="el-icon--right"><arrow-down /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="regen_all">按筛选生成</el-dropdown-item>
+                <el-dropdown-item command="regen_selected">按选择生成</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
 
           <el-button type="danger" :loading="deleteLoading" @click="handleDeleteSelected">删除选中</el-button>
         </div>
@@ -60,7 +80,17 @@
         <el-table-column prop="sortNo" label="排序号" width="80" />
         <el-table-column prop="yueText" label="粤语" min-width="260" show-overflow-tooltip />
         <el-table-column prop="zhText" label="中文" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="audioOssUrl" label="音频" min-width="180" show-overflow-tooltip />
+        <el-table-column label="音频" width="220">
+          <template #default="scope">
+            <div v-if="scope.row.audioOssUrl" class="audio-cell">
+              <audio class="audio-player" controls preload="none" :src="scope.row.audioOssUrl" />
+              <div class="cell-links">
+                <el-link type="primary" :href="scope.row.audioOssUrl" target="_blank" :underline="false">新窗口打开</el-link>
+              </div>
+            </div>
+            <el-tag v-else type="info" size="small" effect="plain">未生成</el-tag>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="pagination">
@@ -75,14 +105,20 @@
         />
       </div>
     </el-card>
+
+    <!-- 批量生成音频：实时进度（组件复用） -->
+    <TtsTaskProgressDialog v-model="taskDialogVisible" :progress="taskProgress" />
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown } from '@element-plus/icons-vue'
 import * as XLSX from 'xlsx'
 import { gameAdminApi } from '@/api'
+import TtsTaskProgressDialog from '@/components/TtsTaskProgressDialog.vue'
+import { useTtsTask } from '@/composables/useTtsTask'
 
 const EXPECTED_HEADERS = ['场景ID', '排序号', '粤语', '中文']
 
@@ -100,6 +136,17 @@ const pagination = reactive({
 const importing = ref(false)
 const ttsLoading = ref(false)
 const regenLoading = ref(false)
+
+// 批量 TTS 任务进度（异步 + 轮询）
+// 注意：必须传惰性包装 () => loadTable()，直接传 loadTable 会因 const 的暂时性死区(TDZ)
+// 在组件初始化阶段抛 ReferenceError，导致整个页面白屏。
+const {
+  taskDialogVisible,
+  taskProgress,
+  runTask,
+  restore: restoreRunningTask,
+  stopPolling
+} = useTtsTask(() => loadTable())
 const deleteLoading = ref(false)
 
 const selectedRows = ref([])
@@ -111,6 +158,16 @@ const onSelectionChange = (rows) => {
 const getSelectedDialogIds = () => {
   const rows = selectedRows.value || []
   return rows.map(r => r?.id).filter(Boolean)
+}
+
+const handleTtsCommand = cmd => {
+  if (cmd === 'missing_all') return handleBatchTts()
+  if (cmd === 'missing_selected') return handleSelectedBatchTts()
+}
+
+const handleRegenCommand = cmd => {
+  if (cmd === 'regen_all') return handleRegenerateTts()
+  if (cmd === 'regen_selected') return handleSelectedRegenerateTts()
 }
 
 const handleDeleteSelected = async () => {
@@ -288,27 +345,36 @@ const handleFileChange = async uploadFile => {
   }
 }
 
+// 按筛选生成（只补缺失）
 const handleBatchTts = async () => {
-  ttsLoading.value = true
-  try {
-    const res = await gameAdminApi.batchGenerateSceneDialogAudio({
+  await runTask(
+    () => gameAdminApi.batchGenerateSceneDialogAudioAsync({
       sceneId: filters.sceneId || undefined,
-      onlyMissing: true
-    })
-    if (res?.code !== 200) throw new Error(res?.message || '生成失败')
-
-    const data = res.data || {}
-    ElMessage.success(`生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-  } catch (e) {
-    ElMessage.error(e.message || '生成失败')
-  } finally {
-    ttsLoading.value = false
-  }
+      onlyMissing: true,
+      force: false
+    }),
+    ttsLoading
+  )
 }
 
+// 按勾选生成（只补缺失）：用于个别对话音频缺失时单独补，不重跑全量
+const handleSelectedBatchTts = async () => {
+  const ids = getSelectedDialogIds()
+  if (!ids.length) {
+    ElMessage.warning('请先勾选场景对话')
+    return
+  }
+  await runTask(
+    () => gameAdminApi.batchGenerateSceneDialogAudioByIdsAsync({
+      dialogIds: ids,
+      onlyMissing: true,
+      force: false
+    }),
+    ttsLoading
+  )
+}
+
+// 按筛选重新生成（覆盖旧音频）
 const handleRegenerateTts = async () => {
   try {
     await ElMessageBox.confirm(
@@ -320,28 +386,52 @@ const handleRegenerateTts = async () => {
     return
   }
 
-  regenLoading.value = true
-  try {
-    const res = await gameAdminApi.regenerateSceneDialogAudio({
-      sceneId: filters.sceneId || undefined
-    })
-    if (res?.code !== 200) throw new Error(res?.message || '重新生成失败')
+  await runTask(
+    () => gameAdminApi.batchGenerateSceneDialogAudioAsync({
+      sceneId: filters.sceneId || undefined,
+      onlyMissing: false,
+      force: true
+    }),
+    regenLoading
+  )
+}
 
-    const data = res.data || {}
-    ElMessage.success(`重新生成完成：总计${data.total || 0}，成功${data.successCount || 0}，失败${data.failCount || 0}`)
-    if (data.errors?.length) {
-      ElMessageBox.alert(data.errors.join('\n'), '重新生成失败明细', { confirmButtonText: '知道了', type: 'warning' })
-    }
-  } catch (e) {
-    ElMessage.error(e.message || '重新生成失败')
-  } finally {
-    regenLoading.value = false
+// 按勾选重新生成（覆盖旧音频）：用于个别对话效果不满意时单独重跑
+const handleSelectedRegenerateTts = async () => {
+  const ids = getSelectedDialogIds()
+  if (!ids.length) {
+    ElMessage.warning('请先勾选场景对话')
+    return
   }
+
+  try {
+    await ElMessageBox.confirm(
+      '该操作会删除OSS中的旧音频，并按当前TTS配置重新生成并覆盖数据库音频URL。确认继续？',
+      '重新生成选中对话音频',
+      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
+
+  await runTask(
+    () => gameAdminApi.batchGenerateSceneDialogAudioByIdsAsync({
+      dialogIds: ids,
+      onlyMissing: false,
+      force: true
+    }),
+    regenLoading
+  )
 }
 
 onMounted(() => {
   loadScenes()
   loadTable()
+  restoreRunningTask()
+})
+
+onBeforeUnmount(() => {
+  stopPolling()
 })
 </script>
 
@@ -368,6 +458,26 @@ onMounted(() => {
 .toolbar-right {
   display: flex;
   gap: 12px;
+}
+
+/* 表格内音频播放 */
+.audio-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.audio-player {
+  width: 100%;
+  height: 32px;
+}
+
+.cell-links {
+  line-height: 1.2;
+}
+
+.cell-links .el-link {
+  font-size: 12px;
 }
 
 .pagination {

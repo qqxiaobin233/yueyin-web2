@@ -18,9 +18,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        // 必须指向已包含 /api/admin/login 的后端进程
-        target: 'http://localhost:8080',
-        // target: 'http://8.138.10.215:8081',
+        // 默认本地；也可用环境变量：set VITE_PROXY_TARGET=http://8.163.49.214:8080
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:8080',
         changeOrigin: true
       }
     }

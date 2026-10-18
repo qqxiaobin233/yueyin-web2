@@ -7,9 +7,10 @@ import {
   setTokens
 } from '@/utils/auth'
 
-// 开发：Vite 代理 /api → localhost:8080（见 vite.config.js）
-// 生产：设置 VITE_API_BASE_URL=https://api-yueyin.qqxiaobin.top/api
+// 开发默认：/api → Vite 代理到本地后端（见 vite.config.js）
+// 连远程：npm run dev:remote，或设置 VITE_API_BASE_URL=https://api-yueyin.qqxiaobin.top/api
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
+console.log(`[API配置] baseURL=${API_BASE_URL}`)
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -326,6 +327,13 @@ export const assetApi = {
         'Content-Type': 'multipart/form-data'
       }
     })
+  },
+
+  // GLB 轻量化：贴图降采样 + 重编码（把 AI 生成的几十 MB 模型压到几 MB）
+  optimizeGlb(id, maxTextureSize = 1024) {
+    return api.post(`/assets/glb/${id}/optimize`, null, {
+      params: { maxTextureSize }
+    })
   }
 }
 
@@ -341,6 +349,33 @@ export const glbConfigApi = {
 
   deleteByAssetImageId(assetImageId) {
     return api.delete('/assets/glb-config', { params: { assetImageId } })
+  }
+}
+
+// AI 3D 模型生成 API（火山引擎 Doubao-Seed3D-2.0）
+export const model3dApi = {
+  /** 上传参考图到 OSS（不入资源库） */
+  uploadReference(formData) {
+    return api.post('/asset/model3d/upload-reference', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    })
+  },
+
+  /** 提交生成任务：{ referenceImageUrl, prompt, category, fileName, description } */
+  generate(data) {
+    return api.post('/asset/model3d/generate', data)
+  },
+
+  /** 查询任务进度 */
+  getTask(taskId) {
+    return api.get(`/asset/model3d/task/${taskId}`)
+  },
+
+  /** 最近任务列表 */
+  recentTasks(limit = 10) {
+    return api.get('/asset/model3d/tasks/recent', { params: { limit } })
   }
 }
 
@@ -376,6 +411,29 @@ export const cantoneseTestApi = {
 
   regenerateListeningAudio(params) {
     return api.post('/cantonese-test/audio/tts/batch', null, { params: { ...(params || {}), force: true, onlyMissing: false } })
+  },
+
+  /** 异步批量生成（按筛选）：立即返回 { taskId }，需轮询进度 */
+  batchGenerateListeningAudioAsync(params, config) {
+    return api.post('/cantonese-test/audio/tts/batch-async', null, { params, ...(config || {}) })
+  },
+
+  /** 异步批量生成（按勾选）：立即返回 { taskId }，需轮询进度 */
+  batchGenerateListeningAudioByIdsAsync(data, config) {
+    return api.post('/cantonese-test/audio/tts/by-ids-async', {
+      ids: (data && data.ids) || [],
+      onlyMissing: data && typeof data.onlyMissing === 'boolean' ? data.onlyMissing : true,
+      force: data && typeof data.force === 'boolean' ? data.force : false
+    }, config || {})
+  },
+
+  /** 同步批量生成（按勾选） */
+  batchGenerateListeningAudioByIds(data) {
+    return api.post('/cantonese-test/audio/tts/by-ids', {
+      ids: (data && data.ids) || [],
+      onlyMissing: data && typeof data.onlyMissing === 'boolean' ? data.onlyMissing : true,
+      force: data && typeof data.force === 'boolean' ? data.force : false
+    })
   }
 }
 
@@ -403,6 +461,25 @@ export const gameAdminApi = {
 
   batchGenerateGameQuestionAudio(params) {
     return api.post('/game/admin/questions/tts/batch', null, { params })
+  },
+
+  /** 异步批量生成（按筛选）：立即返回 { taskId }，需轮询进度 */
+  batchGenerateGameQuestionAudioAsync(params, config) {
+    return api.post('/game/admin/questions/tts/batch-async', null, { params, ...(config || {}) })
+  },
+
+  /** 异步批量生成（按勾选）：立即返回 { taskId }，需轮询进度 */
+  batchGenerateGameQuestionAudioByIdsAsync(data, config) {
+    return api.post('/game/admin/questions/tts/by-ids-async', {
+      questionIds: (data && data.questionIds) || [],
+      onlyMissing: data && typeof data.onlyMissing === 'boolean' ? data.onlyMissing : true,
+      force: data && typeof data.force === 'boolean' ? data.force : false
+    }, config || {})
+  },
+
+  /** 查询批量任务进度：taskId 为空时返回最近任务列表 */
+  getTtsTaskStatus(taskId) {
+    return api.get('/game/admin/tts/task/status', { params: taskId ? { taskId } : {} })
   },
 
   regenerateGameQuestionAudio(params) {
@@ -437,6 +514,29 @@ export const gameAdminApi = {
 
   batchGenerateSceneDialogAudio(params) {
     return api.post('/game/admin/scene-dialog/tts/batch', null, { params })
+  },
+
+  /** 异步批量生成场景对话音频：立即返回 { taskId }，需轮询进度 */
+  batchGenerateSceneDialogAudioAsync(params) {
+    return api.post('/game/admin/scene-dialog/tts/batch-async', null, { params })
+  },
+
+  /** 异步批量生成（按勾选）：立即返回 { taskId }，需轮询进度 */
+  batchGenerateSceneDialogAudioByIdsAsync(data, config) {
+    return api.post('/game/admin/scene-dialog/tts/by-ids-async', {
+      dialogIds: (data && data.dialogIds) || [],
+      onlyMissing: data && typeof data.onlyMissing === 'boolean' ? data.onlyMissing : true,
+      force: data && typeof data.force === 'boolean' ? data.force : false
+    }, config || {})
+  },
+
+  /** 同步批量生成（按勾选） */
+  batchGenerateSceneDialogAudioByIds(data) {
+    return api.post('/game/admin/scene-dialog/tts/by-ids', {
+      dialogIds: (data && data.dialogIds) || [],
+      onlyMissing: data && typeof data.onlyMissing === 'boolean' ? data.onlyMissing : true,
+      force: data && typeof data.force === 'boolean' ? data.force : false
+    })
   },
 
   regenerateSceneDialogAudio(params) {
