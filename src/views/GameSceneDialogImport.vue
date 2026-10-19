@@ -83,7 +83,8 @@
         <el-table-column label="音频" width="220">
           <template #default="scope">
             <div v-if="scope.row.audioOssUrl" class="audio-cell">
-              <audio class="audio-player" controls preload="none" :src="scope.row.audioOssUrl" />
+              <!-- key 绑定 URL：重新生成后 URL 变化会强制重建播放器，避免残留旧音频缓存 -->
+              <audio :key="scope.row.audioOssUrl" class="audio-player" controls preload="none" :src="scope.row.audioOssUrl" />
               <div class="cell-links">
                 <el-link type="primary" :href="scope.row.audioOssUrl" target="_blank" :underline="false">新窗口打开</el-link>
               </div>

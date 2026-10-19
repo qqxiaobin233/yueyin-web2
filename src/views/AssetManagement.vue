@@ -387,19 +387,23 @@
           <div class="preview-panel">
             <div class="preview-panel-title">效果预览</div>
             <div class="preview-stage">
+              <!-- 注意：model-viewer 的布尔属性（autoRotate / cameraControls）必须用驼峰写法绑定成
+                   DOM property。写成 :auto-rotate="false" 时 Vue 会渲染成 auto-rotate="false"，
+                   而 Lit 的 Boolean 转换器只看属性是否存在，"false" 也算 true → 关不掉自动旋转 -->
               <model-viewer
                 v-if="isEditingGlb && editForm.fileUrl"
+                ref="previewEl"
                 :key="previewKey"
                 :src="editForm.fileUrl"
-                :auto-rotate="previewAutoRotate && glbConfig.model_auto_speed > 0"
-                :rotation-per-second="`${Math.round(glbConfig.model_auto_speed * 30)}deg`"
+                :autoRotate="previewAutoRotate && glbConfig.model_auto_speed > 0"
+                :rotationPerSecond="`${Math.round(glbConfig.model_auto_speed * 30)}deg`"
                 :orientation="`0deg 0deg ${glbConfig.model_rotation}deg`"
                 :exposure="glbConfig.model_brightness"
                 environment-image="neutral"
                 shadow-intensity="0"
                 interaction-prompt="none"
-                camera-controls
-                touch-action="pan-y"
+                :cameraControls="true"
+                :touchAction="'pan-y'"
                 style="width: 100%; height: 420px; background: #f5f7fa;"
                 @load="onPreviewLoaded"
                 @error="onPreviewError"
@@ -442,6 +446,9 @@
             <template v-if="isEditingGlb">
               <div class="preview-rotate-toggle">
                 <el-checkbox v-model="previewAutoRotate" size="small">预览自动旋转</el-checkbox>
+                <el-button size="small" link type="primary" @click="resetPreviewCamera">
+                  复位视角
+                </el-button>
               </div>
               <div>
                 可拖拽旋转、滚轮缩放查看细节；左侧参数调整会即时反映到这里（大小参数在小程序端生效）
@@ -534,6 +541,25 @@ const onPreviewError = (e) => {
 const reloadPreview = () => {
   resetPreviewState()
   previewKey.value += 1
+}
+
+// 预览元素引用（自定义元素，Vue 存的是 DOM 节点）
+const previewEl = ref(null)
+
+// 复位视角：把自动旋转累积的角度和手动拖拽的相机位置都清掉，
+// 回到「正面 + 默认俯角」，也就是左侧参数（初始朝向/亮度）对应的标准视角
+const resetPreviewCamera = () => {
+  const mv = previewEl.value
+  if (!mv) return
+  try {
+    // 清掉 auto-rotate 累积的转台角度
+    if (typeof mv.resetTurntableRotation === 'function') mv.resetTurntableRotation()
+    // 回到默认正面视角（第 1 个值 theta=0 正对模型，第 2 个值 phi 为俯角）
+    mv.cameraOrbit = '0deg 75deg auto'
+    if (typeof mv.jumpCameraToGoal === 'function') mv.jumpCameraToGoal()
+  } catch (e) {
+    console.warn('[3D预览] 复位视角失败', e)
+  }
 }
 
 // ---- GLB 轻量化 ----
@@ -1393,6 +1419,9 @@ onBeforeUnmount(() => {
 }
 
 .preview-rotate-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 6px;
 }
 
