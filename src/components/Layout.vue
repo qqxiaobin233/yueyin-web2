@@ -20,6 +20,10 @@
           <el-icon><Picture /></el-icon>
           <span>资源管理</span>
         </el-menu-item>
+        <el-menu-item index="/attractions/images">
+          <el-icon><Picture /></el-icon>
+          <span>热门景点管理</span>
+        </el-menu-item>
         <el-menu-item index="/cantonese-test/questions">
           <el-icon><Document /></el-icon>
           <span>粤语测试题目</span>
@@ -96,6 +100,10 @@
             <el-icon><Picture /></el-icon>
             <span>资源管理</span>
           </el-menu-item>
+          <el-menu-item index="/attractions/images">
+            <el-icon><Picture /></el-icon>
+            <span>热门景点管理</span>
+          </el-menu-item>
           <el-menu-item index="/cantonese-test/questions">
             <el-icon><Document /></el-icon>
             <span>粤语测试题目</span>
@@ -171,6 +179,7 @@ const getPageTitle = () => {
   const titleMap = {
     '/regions': '地区管理',
     '/assets': '资源管理',
+    '/attractions/images': '热门景点管理',
     '/cantonese-test/questions': '粤语测试题目',
     '/game/questions/import': '游戏题库导入',
     '/game/scene-dialog/import': '场景对话导入',

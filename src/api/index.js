@@ -344,6 +344,25 @@ export const assetApi = {
   }
 }
 
+// 热门景点-导游服务管理 API（网站「热门景点」模块内容）
+export const attractionApi = {
+  listGuides(params) {
+    return api.get('/admin/attractions/guides', { params })
+  },
+
+  createGuide(data) {
+    return api.post('/admin/attractions/guides', data)
+  },
+
+  updateGuide(id, data) {
+    return api.put(`/admin/attractions/guides/${id}`, data)
+  },
+
+  deleteGuide(id) {
+    return api.delete(`/admin/attractions/guides/${id}`)
+  }
+}
+
 // GLB 展示配置 API（仅配置，不包含上传逻辑）
 export const glbConfigApi = {
   getByAssetImageId(assetImageId) {

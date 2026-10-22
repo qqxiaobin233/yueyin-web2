@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 160" role="img" aria-label="z/��">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9BE84A"/>
+      <stop offset="100%" stop-color="#6FCF2E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- decorative blossoms -->
+  <g fill="#F7A8C4">
+    <circle cx="48" cy="58" r="8"/>
+    <circle cx="62" cy="48" r="7"/>
+    <circle cx="62" cy="68" r="7"/>
+    <circle cx="38" cy="48" r="7"/>
+    <circle cx="38" cy="68" r="7"/>
+    <circle cx="50" cy="58" r="3.5" fill="#FFF3F7"/>
+
+    <circle cx="470" cy="92" r="7"/>
+    <circle cx="482" cy="84" r="6"/>
+    <circle cx="482" cy="100" r="6"/>
+    <circle cx="458" cy="84" r="6"/>
+    <circle cx="458" cy="100" r="6"/>
+    <circle cx="470" cy="92" r="3" fill="#FFF3F7"/>
+  </g>
+  <g fill="#8BD63A" opacity="0.9">
+    <ellipse cx="74" cy="78" rx="10" ry="5" transform="rotate(-25 74 78)"/>
+    <ellipse cx="446" cy="72" rx="10" ry="5" transform="rotate(20 446 72)"/>
+  </g>
+
+  <!-- bubbly brand text -->
+  <text
+    x="260"
+    y="98"
+    text-anchor="middle"
+    font-family="'Segoe UI Rounded', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+    font-size="72"
+    font-weight="800"
+    fill="url(#g)"
+    stroke="#ffffff"
+    stroke-width="8"
+    paint-order="stroke fill"
+    letter-spacing="6"
+  >z/��</text>
+</svg>

@@ -41,6 +41,7 @@
           <el-option label="启动页" value="启动页" />
           <el-option label="首页" value="首页" />
           <el-option label="游戏介绍界面" value="游戏介绍界面" />
+          <el-option label="网站" value="网站" />
           <el-option label="其他" value="other" />
         </el-select>
         <el-button @click="handleSearch">搜索</el-button>
@@ -131,6 +132,7 @@
             <el-option label="启动页" value="启动页" />
             <el-option label="首页" value="首页" />
             <el-option label="游戏介绍界面" value="游戏介绍界面" />
+            <el-option label="网站" value="网站" />
             <el-option label="其他" value="other" />
           </el-select>
         </el-form-item>
@@ -203,6 +205,7 @@
             <el-option label="首页" value="首页" />
             <el-option label="启动页" value="启动页" />
             <el-option label="游戏介绍界面" value="游戏介绍界面" />
+            <el-option label="网站" value="网站" />
             <el-option label="其他" value="other" />
           </el-select>
         </el-form-item>
@@ -321,6 +324,7 @@
                 <el-option label="启动页" value="启动页" />
                 <el-option label="首页" value="首页" />
                 <el-option label="游戏介绍界面" value="游戏介绍界面" />
+                <el-option label="网站" value="网站" />
                 <el-option label="其他" value="other" />
               </el-select>
             </el-form-item>
