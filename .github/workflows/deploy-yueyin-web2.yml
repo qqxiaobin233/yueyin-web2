@@ -1,4 +1,4 @@
-name: Deploy Web1 via Private OSS
+name: Deploy Web2 via Private OSS
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-web1
+  group: deploy-web2
   cancel-in-progress: false
 
 jobs:
@@ -29,14 +29,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.19.0'
+          node-version: "20.19.0"
           cache: npm
           cache-dependency-path: package-lock.json
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Validate Release Configuration
         env:
@@ -82,5 +82,5 @@ jobs:
         run: |
           python .github/scripts/publish_release.py \
             --dist dist \
-            --channel web1 \
+            --channel web2 \
             --release-id "$RELEASE_ID"

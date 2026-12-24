@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the web1 Vite dist directory and publish it to a private OSS bucket."""
+"""Package the web2 Vite dist directory and publish it to a private OSS bucket."""
 
 from __future__ import annotations
 
