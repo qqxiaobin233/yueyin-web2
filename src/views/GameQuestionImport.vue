@@ -96,6 +96,7 @@
           <template #default="scope">
             <div v-if="scope.row.audioOssUrl" class="audio-cell">
               <audio
+                :key="scope.row.audioOssUrl"
                 class="audio-player"
                 controls
                 preload="none"

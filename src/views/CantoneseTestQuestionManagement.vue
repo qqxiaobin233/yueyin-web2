@@ -82,10 +82,25 @@
         <el-table-column prop="questionType" label="题型" width="90" />
         <el-table-column prop="questionText" label="题目文本" min-width="260" show-overflow-tooltip />
 
-        <el-table-column label="音频状态" width="120">
+        <el-table-column label="音频" width="150">
           <template #default="scope">
-            <el-tag v-if="scope.row.questionType !== '听力'" type="info">非听力</el-tag>
-            <el-tag v-else-if="scope.row.audioOssUrl" type="success">已生成</el-tag>
+            <template v-if="scope.row.questionType !== '听力'">
+              <el-tag type="info">非听力</el-tag>
+            </template>
+            <template v-else-if="scope.row.audioOssUrl">
+              <div class="audio-cell">
+                <el-tag type="success" size="small">已生成</el-tag>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="audioLoadingId === scope.row.id"
+                  @click="togglePlay(scope.row)"
+                >
+                  {{ playingId === scope.row.id ? '停止' : '播放' }}
+                </el-button>
+              </div>
+            </template>
             <el-tag v-else type="warning">未生成</el-tag>
           </template>
         </el-table-column>
@@ -127,7 +142,21 @@
         <el-descriptions-item label="选项C">{{ viewDialog.data?.optionC }}</el-descriptions-item>
         <el-descriptions-item label="选项D">{{ viewDialog.data?.optionD }}</el-descriptions-item>
         <el-descriptions-item label="正确答案">{{ viewDialog.data?.correctAnswer }}</el-descriptions-item>
-        <el-descriptions-item label="音频URL">{{ viewDialog.data?.audioOssUrl }}</el-descriptions-item>
+        <el-descriptions-item label="听力音频">
+          <template v-if="viewDialog.data?.audioOssUrl">
+            <audio
+              ref="detailAudioRef"
+              controls
+              preload="none"
+              :src="viewDialog.data.audioOssUrl"
+              style="width: 100%; max-width: 520px"
+            ></audio>
+            <div class="audio-url-tip">
+              <el-link type="primary" :href="viewDialog.data.audioOssUrl" target="_blank">在新标签页打开</el-link>
+            </div>
+          </template>
+          <el-tag v-else type="warning">未生成</el-tag>
+        </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
 
@@ -176,6 +205,9 @@
         <el-button type="primary" :loading="editDialog.saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 列表内试听用的隐藏播放器 -->
+    <audio ref="listAudioRef" style="display: none" @ended="onListAudioEnded" @error="onListAudioError"></audio>
   </div>
 </template>
 
@@ -222,6 +254,68 @@ const viewDialog = reactive({
   data: null
 })
 
+// ============ 听力音频试听 ============
+// 复用同一个隐藏 audio 元素，播放中再次点击即停止；切换行时自动停掉上一行
+const listAudioRef = ref(null)
+const detailAudioRef = ref(null)
+const playingId = ref(null)
+const audioLoadingId = ref(null)
+
+const stopListAudio = () => {
+  const el = listAudioRef.value
+  if (!el) return
+  try {
+    el.pause()
+    el.currentTime = 0
+  } catch (e) {
+    /* 忽略 */
+  }
+  playingId.value = null
+}
+
+const togglePlay = row => {
+  const el = listAudioRef.value
+  if (!el || !row?.audioOssUrl) return
+
+  // 点击正在播放的同一行 → 停止
+  if (playingId.value === row.id) {
+    stopListAudio()
+    return
+  }
+
+  stopListAudio()
+  audioLoadingId.value = row.id
+  // 加时间戳参数，避免浏览器复用旧音频缓存（重新生成后 URL 会变，这里再兜一层）
+  el.src = row.audioOssUrl + (row.audioOssUrl.includes('?') ? '&' : '?') + '_t=' + Date.now()
+  el.load()
+  const p = el.play()
+  if (p && typeof p.catch === 'function') {
+    p.then(() => {
+      playingId.value = row.id
+    }).catch(err => {
+      ElMessage.warning('播放失败：' + (err?.message || '浏览器拦截或音频不可用'))
+      playingId.value = null
+    }).finally(() => {
+      audioLoadingId.value = null
+    })
+  } else {
+    playingId.value = row.id
+    audioLoadingId.value = null
+  }
+}
+
+const onListAudioEnded = () => {
+  playingId.value = null
+}
+
+const onListAudioError = () => {
+  if (playingId.value !== null) {
+    ElMessage.error('音频加载失败，可能已失效，请重新生成')
+  }
+  playingId.value = null
+  audioLoadingId.value = null
+}
+
 const editDialog = reactive({
   visible: false,
   saving: false,
@@ -239,6 +333,7 @@ const editDialog = reactive({
 })
 
 const loadData = async () => {
+  stopListAudio() // 重新加载列表时停掉正在试听的音频
   loading.value = true
   try {
     const res = await cantoneseTestApi.pageQuestions({
@@ -580,6 +675,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateIsMobile)
   stopPolling()
+  stopListAudio()
 })
 </script>
 
@@ -611,5 +707,16 @@ onBeforeUnmount(() => {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
+}
+
+.audio-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.audio-url-tip {
+  margin-top: 6px;
+  font-size: 12px;
 }
 </style>

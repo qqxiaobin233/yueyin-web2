@@ -7,8 +7,15 @@ import {
   setTokens
 } from '@/utils/auth'
 
-// 开发默认：/api → Vite 代理到本地后端（见 vite.config.js）
-// 连远程：npm run dev:remote，或设置 VITE_API_BASE_URL=https://api-yueyin.qqxiaobin.top/api
+/**
+ * 接口基址（按 Vite 构建模式自动切换，无需手动改代码）：
+ * - npm run dev   → 读 .env.development：`/api`
+ *                   走 vite.config.js 代理转发到 http://localhost:8080（本地后端）
+ * - npm run build → 读 .env.production：`https://api-yueyin.qqxiaobin.top/api`
+ *                   打包产物直连线上后端，部署到服务器即可用
+ * - npm run dev:remote → 读 .env.remote：本地开发也能直连线上后端
+ * 想临时覆盖：命令行前置 VITE_API_BASE_URL=xxx
+ */
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 console.log(`[API配置] baseURL=${API_BASE_URL}`)
 
@@ -334,6 +341,25 @@ export const assetApi = {
     return api.post(`/assets/glb/${id}/optimize`, null, {
       params: { maxTextureSize }
     })
+  }
+}
+
+// 热门景点-导游服务管理 API（网站「热门景点」模块内容）
+export const attractionApi = {
+  listGuides(params) {
+    return api.get('/admin/attractions/guides', { params })
+  },
+
+  createGuide(data) {
+    return api.post('/admin/attractions/guides', data)
+  },
+
+  updateGuide(id, data) {
+    return api.put(`/admin/attractions/guides/${id}`, data)
+  },
+
+  deleteGuide(id) {
+    return api.delete(`/admin/attractions/guides/${id}`)
   }
 }
 

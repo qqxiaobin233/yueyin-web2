@@ -3,6 +3,7 @@ import Layout from '@/components/Layout.vue'
 import Login from '@/views/Login.vue'
 import RegionManagement from '@/views/RegionManagement.vue'
 import AssetManagement from '@/views/AssetManagement.vue'
+import AttractionImageManagement from '@/views/AttractionImageManagement.vue'
 import CantoneseTestQuestionManagement from '@/views/CantoneseTestQuestionManagement.vue'
 import GameQuestionImport from '@/views/GameQuestionImport.vue'
 import GameSceneDialogImport from '@/views/GameSceneDialogImport.vue'
@@ -38,6 +39,11 @@ const routes = [
         path: '/assets',
         name: 'AssetManagement',
         component: AssetManagement
+      },
+      {
+        path: '/attractions/images',
+        name: 'AttractionImageManagement',
+        component: AttractionImageManagement
       },
       {
         path: '/cantonese-test/questions',
