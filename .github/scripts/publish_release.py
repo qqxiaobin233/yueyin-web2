@@ -166,8 +166,8 @@ def main() -> int:
         access_key_id = env("OSS_UPLOAD_ACCESS_KEY_ID")
         access_key_secret = env("OSS_UPLOAD_ACCESS_KEY_SECRET")
 
-        auth = oss2.Auth(access_key_id, access_key_secret)
-        bucket = oss2.Bucket(auth, endpoint, bucket_name)
+        auth = oss2.AuthV4(access_key_id, access_key_secret)
+        bucket = oss2.Bucket(auth, endpoint, bucket_name, region="cn-shenzhen")
 
         # Upload the immutable archive first. latest.json is the final commit point.
         put_file_with_retry(
